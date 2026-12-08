@@ -4,6 +4,7 @@
 #include "board.h"
 #include <ETH.h>
 #include <Network.h>
+#include <esp_mac.h>
 
 namespace eth {
 
@@ -42,6 +43,12 @@ static void onEvent(arduino_event_id_t ev, arduino_event_info_t) {
 }
 
 void begin(const char *hostname) {
+  // Ethernet uses the Wi-Fi station's MAC address. The two are never up at
+  // the same time (net.cpp turns the station off while Ethernet has an
+  // address), and with one MAC the router hands out the same IP on either,
+  // so <name>.local and bookmarks keep working after a switch.
+  uint8_t mac[6];
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) esp_iface_mac_addr_set(mac, ESP_MAC_ETH);
   Network.onEvent(onEvent);
   ETH.setHostname(hostname);
   s_started = ETH.begin(ETH_PHY_TYPE_, ETH_PHY_ADDR_, ETH_PHY_MDC_, ETH_PHY_MDIO_, ETH_PHY_POWER_, ETH_CLK_MODE_);

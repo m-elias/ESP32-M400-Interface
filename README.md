@@ -72,7 +72,9 @@ tried on the bench without the mixer.
 - **The LilyGO downloader goes on the bottom.** Solder the 6-pin header into
   P1 from the bottom (the side with the big "POE" print), joints on the top.
   The downloader plugs onto it lying across the back of the board, USB ports
-  pointing out past the edge. P1 order: 1 RX, 2 TX, 3 IO0, 4 EN, 5 GND,
+  pointing out past the edge. The downloader's female socket doesn't have to
+  be soldered: push the header pins through its holes and press the two
+  boards together while flashing so the pins make contact. P1 order: 1 RX, 2 TX, 3 IO0, 4 EN, 5 GND,
   6 3V3, same name to same name. Fitted on the wrong side, the pins land in
   reverse order (3V3 on RX, GND on TX).
 - **Flashing in the browser** ([ESP Tool](https://espressif.github.io/esptool-js/),
@@ -80,11 +82,11 @@ tried on the bench without the mixer.
   only (not its own USB-C at the same time). Afterwards click **Disconnect**
   and press **RST**, or the board can stay in programming mode. If the port
   doesn't appear, reload the page (Ctrl+F5).
-- **`m400-mix.local` is slow to answer for a while after switching between
-  Ethernet and Wi-Fi.** Each has its own MAC address, so the router hands out
-  a different IP, and computers and phones keep the old `.local` address
-  cached for a minute or two. The IP address shown in the serial log and on
-  the Network page works straight away.
+- **Ethernet and Wi-Fi share one MAC address** (the Wi-Fi station's, from
+  v0.1.2), so the router gives the same IP on either and `m400-mix.local`
+  keeps working after a switch. Before that, each had its own MAC and IP, and
+  computers and phones kept the old `.local` answer cached for a minute or
+  two. The first time v0.1.2 is on Ethernet it gets the IP its Wi-Fi had.
 
 ## Building
 
