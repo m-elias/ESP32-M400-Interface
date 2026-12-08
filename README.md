@@ -63,6 +63,29 @@ Sign in as admin (set on first start). Tabs:
 The built-in simulated M-400 answers like the real one, so everything can be
 tried on the bench without the mixer.
 
+## Gotchas (found on the bench)
+
+- **LilyGO USB-C doesn't power the board from a USB-C charger or a C-to-C
+  cable.** Its USB-C connector has no CC resistors (the 5.1 kΩ pull-downs
+  that ask a USB-C source for 5 V), so USB-C sources never switch on. Use a
+  **USB-A to USB-C cable** from any USB-A charger or port.
+- **The LilyGO downloader goes on the bottom.** Solder the 6-pin header into
+  P1 from the bottom (the side with the big "POE" print), joints on the top.
+  The downloader plugs onto it lying across the back of the board, USB ports
+  pointing out past the edge. P1 order: 1 RX, 2 TX, 3 IO0, 4 EN, 5 GND,
+  6 3V3, same name to same name. Fitted on the wrong side, the pins land in
+  reverse order (3V3 on RX, GND on TX).
+- **Flashing in the browser** ([ESP Tool](https://espressif.github.io/esptool-js/),
+  Chrome/Edge): the `-usb.bin` at `0x0`. Power the board from the downloader
+  only (not its own USB-C at the same time). Afterwards click **Disconnect**
+  and press **RST**, or the board can stay in programming mode. If the port
+  doesn't appear, reload the page (Ctrl+F5).
+- **`m400-mix.local` is slow to answer for a while after switching between
+  Ethernet and Wi-Fi.** Each has its own MAC address, so the router hands out
+  a different IP, and computers and phones keep the old `.local` address
+  cached for a minute or two. The IP address shown in the serial log and on
+  the Network page works straight away.
+
 ## Building
 
 ```sh
