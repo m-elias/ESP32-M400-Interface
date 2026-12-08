@@ -43,6 +43,26 @@ USB-to-serial adapter (the LilyGO downloader board plugs onto the 6-pin
 download header: RX, TX, IO0, EN, GND, 3V3). After that, update from the
 web page's **Firmware** tab with the `-ota.bin` file.
 
+## Web pages (stage 1)
+
+Sign in as admin (set on first start). Tabs:
+
+- **Mix**: pick an AUX, move its channel faders and its level. Changes made at
+  the console show up within about a second.
+- **Diagnostics**: link state and counters, a command console with a command
+  builder, round-trip and whole-mix read tests, and a live traffic log
+  (downloadable).
+- **Settings**: serial port or **simulated mixer**, speed, reply wait, poll
+  pause, which channels the mix pages show, simulator faults (delay, dropped
+  and busy replies, someone moving faders at the console), accent colour,
+  factory reset.
+- **Network**: Ethernet status, Wi-Fi fallback, device name.
+- **Firmware**: update, switch back, backup / restore.
+- **Users**: admin password, sign-outs. Musician sign-ins come next.
+
+The built-in simulated M-400 answers like the real one, so everything can be
+tried on the bench without the mixer.
+
 ## Building
 
 ```sh
@@ -53,6 +73,12 @@ scripts/build.sh firmware/m400_interface wt32-eth01
 Needs `arduino-cli` with the ESP32 core version in `scripts/core-version.txt`
 and the libraries in `scripts/libraries.txt`. GitHub Actions builds both boards
 on every push and pull request.
+
+`tests/host/run.sh` runs the mixer link and the simulator on a PC (no ESP32)
+against a scripted serial line: names, polling, user changes, dropped and busy
+replies, console moves, scene recalls, Xon/Xoff and a silent mixer.
+
+`tools/preview/` renders the web pages with made-up data (see its README).
 
 ## Licence
 

@@ -1,0 +1,38 @@
+// ESP32-M400-Interface — board pins
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Build with -DBOARD_LILYGO_POE or -DBOARD_WT32_ETH01 (scripts/build.sh sets it).
+// Both use a LAN8720 Ethernet PHY on the ESP32's internal MAC (RMII pins
+// 19/21/22/25/26/27 are fixed), MDC 23 and MDIO 18.
+#pragma once
+#include <ETH.h>
+
+#if defined(BOARD_LILYGO_POE)
+// LilyGO T-Internet-POE (XY_Internet_POE). From LilyGO-T-ETH-Series utilities.h.
+#define BOARD_NAME        "LilyGO T-Internet-POE"
+#define ETH_PHY_TYPE_     ETH_PHY_LAN8720
+#define ETH_PHY_ADDR_     0
+#define ETH_PHY_MDC_      23
+#define ETH_PHY_MDIO_     18
+#define ETH_PHY_POWER_    5                       // PHY reset
+#define ETH_CLK_MODE_     ETH_CLOCK_GPIO17_OUT    // ESP32 makes the 50 MHz clock
+#define MIXER_TX_PIN      32                      // 2x8 header
+#define MIXER_RX_PIN      35                      // input-only pin: fine for RX
+#define BUTTON_PIN        0                       // BOOT button (free: the clock is on 17)
+
+#elif defined(BOARD_WT32_ETH01)
+// Wireless-Tag WT32-ETH01 v1.2
+#define BOARD_NAME        "WT32-ETH01"
+#define ETH_PHY_TYPE_     ETH_PHY_LAN8720
+#define ETH_PHY_ADDR_     1
+#define ETH_PHY_MDC_      23
+#define ETH_PHY_MDIO_     18
+#define ETH_PHY_POWER_    16                      // enables the 50 MHz oscillator
+#define ETH_CLK_MODE_     ETH_CLOCK_GPIO0_IN      // oscillator into GPIO0
+#define MIXER_TX_PIN      17                      // pin labelled TXD
+#define MIXER_RX_PIN      5                       // pin labelled RXD
+#define BUTTON_PIN        -1                      // GPIO0 carries the Ethernet clock
+
+#else
+#error "Build with -DBOARD_LILYGO_POE or -DBOARD_WT32_ETH01 (see scripts/build.sh)"
+#endif
