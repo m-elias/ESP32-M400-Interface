@@ -10,9 +10,10 @@ mix from a web page served by a small ESP32 board next to the mixer.
 
 | Part | Notes |
 |---|---|
-| LilyGO T-Internet-POE (ESP32, LAN8720 Ethernet) | Main board. Wired Ethernet, Wi-Fi as fallback. Powered from its USB-C port (power only). |
-| WT32-ETH01 | Alternative board, same firmware (`wt32-eth01` build). |
-| MAX3232 RS-232 level shifter | Powered from the board's **3.3 V** so its logic levels are safe for the ESP32. |
+| [LilyGO T-Internet-POE](https://lilygo.cc/products/t-internet-poe) (ESP32, LAN8720 Ethernet) | Main board. Wired Ethernet, Wi-Fi as fallback. Powered from its USB-C port (power only). Tested on v1.0; the newer V2 is untested. |
+| LilyGO downloader board (CH340C) | Programmer for the LilyGO: "Option 2" on the [LilyGO product page](https://lilygo.cc/products/t-internet-poe). Any 3.3 V USB-to-serial adapter also works. |
+| [WT32-ETH01](https://en.wireless-tag.com/product-item-2.html) | Alternative board, same firmware (`wt32-eth01` build). Needs a 3.3 V USB-to-serial adapter to program. |
+| MAX3232 RS-232 to TTL module, DB9, 4-pin VCC/RXD/TXD/GND (e.g. [ProtoSupplies](https://protosupplies.com/product/max3232-ttl-to-rs-232-interface-module/)) | Generic module sold by many vendors. Powered from the board's **3.3 V** so its logic levels are safe for the ESP32. |
 | Null-modem (TX/RX crossed) DB9 cable | To the M-400's rear RS-232C port. |
 
 On the M-400: set the rear **RS-232C/MIDI** switch to **RS-232C**. The mixer
@@ -43,6 +44,53 @@ USB-to-serial adapter (the LilyGO downloader board plugs onto the 6-pin
 download header: RX, TX, IO0, EN, GND, 3V3). After that, update from the
 web page's **Firmware** tab with the `-ota.bin` file.
 
+## Web pages (stage 1)
+
+Sign in as admin (set on first start). Tabs:
+
+- **Mix**: pick an AUX, move its channel faders and its level. Changes made at
+  the console show up within about a second.
+- **Diagnostics**: link state and counters, a command console with a command
+  builder, round-trip and whole-mix read tests, and a live traffic log
+  (downloadable).
+- **Settings**: serial port or **simulated mixer**, speed, reply wait, poll
+  pause, which channels the mix pages show, simulator faults (delay, dropped
+  and busy replies, someone moving faders at the console), accent colour,
+  factory reset.
+- **Network**: Ethernet status, Wi-Fi fallback, device name.
+- **Firmware**: update, switch back, backup / restore.
+- **Users**: admin password, sign-outs. Musician sign-ins come next.
+
+The built-in simulated M-400 answers like the real one, so everything can be
+tried on the bench without the mixer.
+
+## Gotchas (found on the bench)
+
+- **LilyGO USB-C doesn't power the board from a USB-C charger or a C-to-C
+  cable.** Its USB-C connector has no CC resistors (the 5.1 kΩ pull-downs
+  that ask a USB-C source for 5 V), so USB-C sources never switch on. Use a
+  **USB-A to USB-C cable** from any USB-A charger or port.
+- **The LilyGO downloader goes on the bottom.** Solder the 6-pin header into
+  P1 from the bottom (the side with the big "POE" print), joints on the top.
+  The downloader plugs onto it lying across the back of the board, USB ports
+  pointing out past the edge. The downloader's female socket doesn't have to
+  be soldered: push the header pins through its holes and press the two
+  boards together while flashing so the pins make contact. P1 order: 1 RX, 2 TX, 3 IO0, 4 EN, 5 GND,
+  6 3V3, same name to same name. Fitted on the wrong side, the pins land in
+  reverse order (3V3 on RX, GND on TX).
+- **Flashing in the browser** ([ESP Tool](https://espressif.github.io/esptool-js/),
+  Chrome/Edge): the `-usb.bin` at `0x0`. Power the board from the downloader
+  only (not its own USB-C at the same time). Afterwards click **Disconnect**
+  and press **RST**, or the board can stay in programming mode. If the port
+  doesn't appear, reload the page (Ctrl+F5).
+- **Ethernet and Wi-Fi share one MAC address** (the Wi-Fi station's, from
+  v0.1.2), so the router gives the same IP on either and `m400-mix.local`
+  keeps working after a switch. Before that, each had its own MAC and IP, and
+  computers and phones kept the old `.local` answer cached for a minute or
+  two. The first time v0.1.2 is on Ethernet it gets the IP its Wi-Fi had.
+  Measured: about 5 s from pulling the cable to back on Wi-Fi, about 2 s from
+  plugging it in to back on Ethernet.
+
 ## Building
 
 ```sh
@@ -53,6 +101,12 @@ scripts/build.sh firmware/m400_interface wt32-eth01
 Needs `arduino-cli` with the ESP32 core version in `scripts/core-version.txt`
 and the libraries in `scripts/libraries.txt`. GitHub Actions builds both boards
 on every push and pull request.
+
+`tests/host/run.sh` runs the mixer link and the simulator on a PC (no ESP32)
+against a scripted serial line: names, polling, user changes, dropped and busy
+replies, console moves, scene recalls, Xon/Xoff and a silent mixer.
+
+`tools/preview/` renders the web pages with made-up data (see its README).
 
 ## Licence
 

@@ -40,6 +40,9 @@ jobs:
             grep -v '^#' scripts/libraries.txt | grep -v '^$' | while read -r lib; do arduino-cli lib install "$lib"; done
           fi
 
+      - name: Host tests (mixer link + simulated M-400)
+        run: tests/host/run.sh
+
       - name: Build all sketches
         run: |
           VERSION="$(git describe --tags --always --dirty)"

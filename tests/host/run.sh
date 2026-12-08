@@ -1,0 +1,15 @@
+#!/bin/sh
+# Runs the mixer-link tests on this computer (no ESP32 needed): the real
+# mixer.cpp and sim.cpp against small stand-ins for the Arduino APIs.
+# usage: tests/host/run.sh       (needs g++ and the ESP32 Arduino core installed)
+set -e
+cd "$(dirname "$0")"
+CORE=$(ls -d ${ARDUINO_CORE:-$HOME/.arduino15/packages/esp32/hardware/esp32/*/cores/esp32} | tail -1)
+SKETCH=../../firmware/m400_interface
+mkdir -p out
+# The core's String class, copied so its includes find the stand-ins
+cp "$CORE/WString.h" "$CORE/WString.cpp" "$CORE/stdlib_noniso.h" "$CORE/stdlib_noniso.c" out/
+gcc -c -O1 -Istub -o out/noniso.o out/stdlib_noniso.c
+g++ -std=c++17 -O1 -g -Wall -Wno-unused-function -DBOARD_LILYGO_POE -Iout -Istub -I"$SKETCH" \
+  -o out/test test.cpp out/WString.cpp stub/itoa.cpp "$SKETCH/mixer.cpp" "$SKETCH/sim.cpp" out/noniso.o
+out/test

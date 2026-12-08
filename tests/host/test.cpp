@@ -1,0 +1,166 @@
+// Host tests for the mixer link (mixer.cpp) and the simulated M-400 (sim.cpp).
+#include "Arduino.h"
+#include "mixer.h"
+#include <string>
+
+uint32_t g_now = 1000;
+FakeSerial Serial;
+FakeUart Serial2;
+
+static int fails = 0, checks = 0;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s  ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void run(uint32_t ms) { for (uint32_t i = 0; i < ms; i++) { g_now++; mixer::loop(); } }
+static bool has(const String &s, const char *t) { return s.indexOf(t) >= 0; }
+
+int main() {
+  // ---- levels ----
+  int16_t l;
+  CHECK(mixer::parseLevel("INF", l) && l == mixer::LEVEL_INF, "INF");
+  CHECK(mixer::parseLevel("-6.5", l) && l == -65, "-6.5 -> %d", l);
+  CHECK(mixer::parseLevel("10.0", l) && l == 100, "10.0");
+  CHECK(!mixer::parseLevel("10.1", l), "10.1 out of range");
+  CHECK(!mixer::parseLevel("-80.1", l), "-80.1 out of range");
+  CHECK(mixer::levelText(-5) == "-0.5", "-0.5: %s", mixer::levelText(-5).c_str());
+  CHECK(mixer::levelText(0) == "0.0", "0.0");
+  CHECK(mixer::levelText(-800) == "-80.0", "-80.0");
+
+  mixer::begin();
+  // ---- settings ----
+  CHECK(mixer::setShown("1-8,11-18").isEmpty(), "shown");
+  CHECK(mixer::shownText() == "1-8,11-18", "shownText %s", mixer::shownText().c_str());
+  CHECK(!mixer::setShown("1-30").isEmpty(), "too many");
+  CHECK(!mixer::setShown("3,3").isEmpty(), "dup");
+  CHECK(mixer::setShown("1-24").isEmpty(), "back to 1-24");
+  CHECK(!mixer::setLink(false, 12345, 300, 20).isEmpty(), "bad baud");
+
+  // ---- simulated mixer: names and version arrive by themselves ----
+  CHECK(mixer::setLink(true, 115200, 300, 20).isEmpty(), "sim on");
+  run(3000);
+  String st = mixer::statusJson();
+  CHECK(has(st, "\"state\":\"ok\""), "state ok: %s", st.c_str());
+  CHECK(has(st, "\"names\":64"), "all names: %s", st.c_str());
+  CHECK(has(st, "1.700"), "version");
+  CHECK(mixer::inputName(1) == "KICK", "name 1 '%s'", mixer::inputName(1).c_str());
+  CHECK(mixer::auxName(1) == "IEM1 L", "aux 1 '%s'", mixer::auxName(1).c_str());
+
+  // ---- polling a watched aux fills in every level ----
+  CHECK(mixer::send(1, 3) == mixer::LEVEL_UNKNOWN, "unknown before watching");
+  mixer::watch(7, 3);
+  run(2000);
+  int known = 0;
+  for (int i = 1; i <= 24; i++) known += mixer::send(i, 3) != mixer::LEVEL_UNKNOWN;
+  CHECK(known == 24, "known %d of 24", known);
+  CHECK(mixer::auxMaster(3) == 0, "master 0 dB: %d", mixer::auxMaster(3));
+
+  // ---- a change reaches the mixer and survives the next polls ----
+  mixer::setSend(5, 3, -123);
+  run(1500);
+  CHECK(mixer::send(5, 3) == -123, "send stays -12.3: %d", mixer::send(5, 3));
+  mixer::setAuxMaster(3, -45);
+  run(1500);
+  CHECK(mixer::auxMaster(3) == -45, "master -4.5: %d", mixer::auxMaster(3));
+
+  // ---- a fast fader drag: only the newest value matters, queue never overflows ----
+  for (int k = 0; k < 300; k++) { mixer::setSend(2, 3, -400 + k); g_now++; if (k % 3 == 0) mixer::loop(); }
+  run(1500);
+  CHECK(mixer::send(2, 3) == -101, "final drag value: %d", mixer::send(2, 3));
+  CHECK(!has(mixer::logText(), "queue full"), "no queue overflow");
+
+  // ---- unreliable link: drops and busy replies, values still settle ----
+  mixer::clearStats();
+  CHECK(mixer::setSim(3, 20, 20, 0).isEmpty(), "sim errors on");
+  for (int k = 0; k < 24; k++) { mixer::setSend(k + 1, 3, -10 * k); run(37); }
+  run(8000);
+  mixer::setSim(3, 0, 0, 0);
+  run(4000);
+  int good = 0;
+  for (int k = 0; k < 24; k++) good += mixer::send(k + 1, 3) == -10 * k;
+  st = mixer::statusJson();
+  CHECK(good == 24, "after errors, %d of 24 correct; %s", good, st.c_str());
+  CHECK(!has(st, "\"tmo\":0,"), "timeouts counted");
+  CHECK(!has(st, "\"err2\":0,"), "busy counted");
+
+  // ---- console activity: a change made at the mixer shows up ----
+  for (int a = 1; a <= 8; a++) mixer::watch(100 + a, a);   // the auxes the pretend console touches
+  run(4000);
+  int16_t before[8][24];
+  for (int a = 0; a < 8; a++) for (int i = 0; i < 24; i++) before[a][i] = mixer::send(i + 1, a + 1);
+  mixer::setSim(3, 0, 0, 1);   // a move every second
+  run(10000);
+  mixer::setSim(3, 0, 0, 0);
+  run(4000);
+  int moved = 0;
+  for (int a = 0; a < 8; a++) for (int i = 0; i < 24; i++) moved += mixer::send(i + 1, a + 1) != before[a][i];
+  CHECK(moved >= 5, "console moves seen: %d", moved);
+  for (int a = 1; a <= 8; a++) mixer::unwatch(100 + a);
+  mixer::watch(7, 1);
+
+  // ---- scene recall: noticed, and the levels are read again ----
+  CHECK(mixer::sendRaw("SCC:002").isEmpty(), "raw SCC");
+  run(5000);
+  st = mixer::statusJson();
+  CHECK(has(st, "\"scene\":2"), "scene 2: %s", st.c_str());
+  CHECK(mixer::send(1, 1) == mixer::LEVEL_INF, "scene 2 has the band off: %d", mixer::send(1, 1));
+  CHECK(has(mixer::logText(), "recalled"), "logged");
+
+  // ---- tests ----
+  CHECK(mixer::pingStart(50).isEmpty(), "ping");
+  run(3000);
+  String pj = mixer::pingJson();
+  CHECK(has(pj, "\"ok\":50") && has(pj, "\"done\":true"), "ping: %s", pj.c_str());
+  CHECK(mixer::sweepStart(4).isEmpty(), "sweep");
+  run(2000);
+  pj = mixer::pingJson();
+  CHECK(has(pj, "\"left\":0") && has(pj, "\"aux\":4"), "sweep: %s", pj.c_str());
+  CHECK(!mixer::sendRaw("A").isEmpty(), "too short");
+  CHECK(mixer::sendRaw("XYZ").isEmpty(), "raw bad command queued");
+  run(500);
+  CHECK(has(mixer::logText(), "ERR:0"), "ERR:0 for XYZ");
+
+  // ---- serial port: exact bytes, ack handling, Xoff, no reply ----
+  mixer::unwatch(7);
+  CHECK(mixer::setLink(false, 115200, 300, 20).isEmpty(), "serial");
+  run(5);
+  Serial2.out.clear();
+  // A stand-in mixer on the wire: answers each command after 3 ms
+  auto answer = [](uint32_t ms) {
+    for (uint32_t k = 0; k < ms; k++) {
+      run(1);
+      size_t s = Serial2.out.find('\x02'), e = Serial2.out.find(';');
+      if (s == std::string::npos || e == std::string::npos) continue;
+      std::string body = Serial2.out.substr(s + 1, e - s - 1);
+      Serial2.out.erase(0, e + 1);
+      run(3);
+      if (body.rfind("CNQ:", 0) == 0) Serial2.feed("\x02" "CNS:" + body.substr(4) + ",\"TEST  \";");
+      else if (body == "VRQ") Serial2.feed("\x02VRS:1.000,1.000,1.000;");
+      else if (body == "SCQ") Serial2.feed("\x02" "ERR:5;");
+      else if (body.size() > 2 && body[2] == 'Q') Serial2.feed("\x02" "ERR:5;");
+      else Serial2.feed("\x06");
+    }
+  };
+  mixer::sendRaw("AXC:I1,AX2,-6.5,C");
+  answer(4000);
+  CHECK(has(mixer::logText(), "-> AXC:I1,AX2,-6.5,C"), "sent AXC");
+  st = mixer::statusJson();
+  CHECK(has(st, "\"scene\":-1"), "no scene recalled: %s", st.c_str());
+  CHECK(has(st, "\"names\":64") && mixer::inputName(5) == "TEST", "names over serial: %s", st.c_str());
+  CHECK(has(st, "\"err5\":0"), "no-scene answer not counted as an error");
+  answer(50);                           // let anything in flight finish
+  Serial2.feed("\x13");                 // Xoff
+  run(5);
+  Serial2.out.clear();
+  mixer::sendRaw("VRQ");
+  run(200);
+  CHECK(Serial2.out.empty(), "nothing sent during Xoff (%d bytes)", (int)Serial2.out.size());
+  Serial2.feed("\x11");                 // Xon
+  run(400);
+  CHECK(Serial2.out.find("VRQ") != std::string::npos, "sent after Xon");
+  mixer::clearStats();
+  run(3000);                            // never answered
+  st = mixer::statusJson();
+  CHECK(has(st, "\"state\":\"noreply\""), "no reply: %s", st.c_str());
+
+  printf("%d checks, %d failed\n", checks, fails);
+  return fails ? 1 : 0;
+}

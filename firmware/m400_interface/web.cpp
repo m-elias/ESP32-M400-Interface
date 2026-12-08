@@ -1,0 +1,541 @@
+// ESP32-M400-Interface — web server
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "web.h"
+#include "net.h"
+#include "eth.h"
+#include "board.h"
+#include "web_styles.h"
+#include "web_pages.h"
+#include "ota.h"
+#include "auth.h"
+#include "app_config.h"
+#include "settings.h"
+#include "mixer.h"
+#include <Preferences.h>
+#include <mutex>
+#include <ESPAsyncWebServer.h>
+#include <WiFi.h>
+
+#ifndef CAPTIVE_DIAG
+#define CAPTIVE_DIAG 0   // 1 = log every HTTP request while the hotspot is up
+#endif
+
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
+
+namespace web {
+
+static AsyncWebServer server(80);
+static String s_uploadError;
+static bool   s_uploadDone = false;
+static bool   s_started = false;
+static volatile uint32_t s_factoryResetAt = 0;
+
+bool started() { return s_started; }
+
+static void wsLoop();
+
+void loop() {
+  wsLoop();
+  if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) settings::factoryReset();
+}
+
+static void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+  AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
+  r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+  req->send(r);
+}
+
+static String formArg(AsyncWebServerRequest *req, const char *name) {
+  return req->hasParam(name, true) ? req->getParam(name, true)->value() : String();
+}
+static int intArg(AsyncWebServerRequest *r, const char *name, int def) {
+  String v = formArg(r, name);
+  return v.length() ? v.toInt() : def;
+}
+
+static String statusJson() {
+  const bool wl = net::wifiLinked();
+  String j = "{";
+  j += "\"fw\":\"" FW_VERSION "\",";
+  j += "\"board\":\"" BOARD_NAME "\",";
+  j += "\"mode\":\"" + String(net::modeName()) + "\",";
+  j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
+  j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
+  j += "\"host\":\"" + net::hostname() + "\",";
+  j += "\"ip\":\"" + net::ip().toString() + "\",";
+  j += "\"linked\":" + String(wl ? "true" : "false") + ",";
+  j += "\"rssi\":" + String(net::rssi()) + ",";
+  if (wl) j += "\"bssid\":\"" + WiFi.BSSIDstr() + "\",\"channel\":" + String(WiFi.channel()) + ",";
+  j += "\"eth\":{\"ok\":" + String(eth::started() ? "true" : "false") + ",\"link\":" + String(eth::linkUp() ? "true" : "false") +
+       ",\"ip\":\"" + (eth::hasIp() ? eth::ip().toString() : String()) + "\",\"speed\":" + String(eth::speedMbps()) +
+       ",\"full\":" + String(eth::fullDuplex() ? "true" : "false") + ",\"mac\":\"" + eth::mac() + "\"},";
+  j += "\"closesIn\":" + String(net::hotspotClosesIn()) + ",";
+  j += "\"uptime\":" + String(millis() / 1000) + ",";
+  j += "\"heap\":" + String(ESP.getFreeHeap());
+  j += "}";
+  return j;
+}
+
+// Captive-portal check URLs used by phones and laptops. In hotspot mode each
+// gets an immediate redirect to the setup page (a non-"success" answer is
+// what makes the OS show its "Sign in to network" prompt).
+static const char *const PROBE_PATHS[] = {
+  "/generate_204", "/gen_204",                          // Android / Chrome
+  "/hotspot-detect.html", "/library/test/success.html", // Apple
+  "/connecttest.txt", "/ncsi.txt", "/redirect",         // Windows
+  "/canonical.html", "/success.txt",                    // Firefox, Ubuntu
+};
+
+static void redirectToPortal(AsyncWebServerRequest *r) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/html",
+      "<html><body><a href='http://192.168.4.1/'>" APP_NAME " setup</a></body></html>");
+  res->addHeader("Location", "http://" + net::ip().toString() + "/");
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+// ---- access control ---------------------------------------------------------
+
+enum class Need { Public, Admin };
+
+static Need needFor(const String &url) {
+  if (url == "/theme.css" || url == "/restore.js") return Need::Public;
+  if (url.startsWith("/api/")) {
+    if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
+        url == "/api/login") return Need::Public;
+    return Need::Admin;
+  }
+  if (url == "/" || url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" ||
+      url == "/settings" || url == "/ws") return Need::Admin;
+  return Need::Public;   // /login, /setup, /touch.css, scripts, captive-portal probes
+}
+
+static void redirect(AsyncWebServerRequest *r, const String &to) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/plain", "");
+  res->addHeader("Location", to);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+static void sendJson(AsyncWebServerRequest *r, const String &j) {
+  AsyncWebServerResponse *res = r->beginResponse(200, "application/json", j);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+static void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson = String()) {
+  if (err.length()) r->send(400, "text/plain", err);
+  else if (okJson.length()) sendJson(r, okJson);
+  else r->send(200, "text/plain", "ok");
+}
+
+// Checks every request; calls next() only if this browser may see it.
+static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
+  const String url = r->url();
+  const Need need = needFor(url);
+  if (need == Need::Public) { next(); return; }
+  const bool api = url.startsWith("/api/");
+  if (!auth::adminSet()) {                       // first run: set up the admin password
+    if (api) r->send(401, "text/plain", "Set up the admin password first.");
+    else redirect(r, "/setup");
+    return;
+  }
+  const auth::Role role = auth::roleOf(r);
+  if (role == auth::Role::Admin) { next(); return; }
+  if (api) r->send(role == auth::Role::None ? 401 : 403, "text/plain",
+                   role == auth::Role::None ? "Please sign in." : "Admin sign-in needed.");
+  else redirect(r, "/login?next=" + url);
+}
+
+static String meJson(AsyncWebServerRequest *r) {
+  auth::Role role = auth::roleOf(r);
+  String j = "{\"role\":\"" + String(auth::roleName(role)) + "\",";
+  j += "\"adminSet\":" + String(auth::adminSet() ? "true" : "false") + ",";
+  j += "\"button\":" + String(auth::hasButton() ? "true" : "false");
+  if (role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+  return j + "}";
+}
+
+// ---- live updates (websocket) -------------------------------------------------
+// The page tells the device what it shows; the device pushes what changed.
+//   from the page:  "w:<aux>"            show this aux (0 = none)
+//                   "s:<in>,<aux>,<lvl>" set a send (tenths of a dB, or INF)
+//                   "m:<aux>,<lvl>"      set an aux master
+//                   "l:<on>,<polls>"     traffic log on/off, with polls or not
+//                   "r:<command>"        raw command for the test console
+//                   "n"                  read every name again
+//   to the page:    {"t":"names",...} {"t":"aux",...} {"t":"link",...} {"t":"log","e":[...]}
+
+static AsyncWebSocket ws("/ws");
+
+struct Client { uint32_t id; uint8_t aux; bool log, polls; uint32_t auxVer, namesVer, logSeq, linkAt; };
+static Client     s_cl[8];
+static std::mutex s_clMtx;
+
+static Client *clientFor(uint32_t id, bool create) {   // s_clMtx held
+  for (auto &c : s_cl) if (c.id == id) return &c;
+  if (!create) return nullptr;
+  for (auto &c : s_cl) if (!c.id) { c = Client{id, 0, false, false, 0, 0, 0, 0}; return &c; }
+  return nullptr;
+}
+
+static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type, void *arg, uint8_t *data, size_t len) {
+  if (type == WS_EVT_CONNECT) {
+    std::lock_guard<std::mutex> lk(s_clMtx);
+    if (!clientFor(c->id(), true)) c->close();         // too many pages open
+    return;
+  }
+  if (type == WS_EVT_DISCONNECT) {
+    std::lock_guard<std::mutex> lk(s_clMtx);
+    if (Client *cl = clientFor(c->id(), false)) cl->id = 0;
+    mixer::unwatch(c->id());
+    return;
+  }
+  if (type != WS_EVT_DATA) return;
+  AwsFrameInfo *fi = (AwsFrameInfo *)arg;
+  if (!fi->final || fi->index != 0 || fi->len != len || fi->opcode != WS_TEXT || len > 80) return;
+  char buf[81]; memcpy(buf, data, len); buf[len] = 0;
+  const char k = buf[0];
+  const char *v = len > 2 ? buf + 2 : "";
+  if (k == 'w') {
+    const int aux = constrain(atoi(v), 0, mixer::AUXES);
+    { std::lock_guard<std::mutex> lk(s_clMtx);
+      if (Client *cl = clientFor(c->id(), false)) { cl->aux = aux; cl->auxVer = 0; } }
+    mixer::watch(c->id(), aux);
+  } else if (k == 's') {
+    int in = 0, aux = 0; char lv[12] = "";
+    if (sscanf(v, "%d,%d,%11s", &in, &aux, lv) == 3) {
+      int16_t l = !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv);
+      mixer::setSend(in, aux, l);
+    }
+  } else if (k == 'm') {
+    int aux = 0; char lv[12] = "";
+    if (sscanf(v, "%d,%11s", &aux, lv) == 2)
+      mixer::setAuxMaster(aux, !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv));
+  } else if (k == 'l') {
+    std::lock_guard<std::mutex> lk(s_clMtx);
+    if (Client *cl = clientFor(c->id(), false)) {
+      const bool was = cl->log;
+      cl->log = v[0] == '1'; cl->polls = len > 4 && v[2] == '1';
+      if (cl->log && !was) cl->logSeq = mixer::logSeq() > 60 ? mixer::logSeq() - 60 : 0;   // recent history
+    }
+  } else if (k == 'r') {
+    String e = mixer::sendRaw(v);
+    if (e.length()) c->text("{\"t\":\"err\",\"msg\":\"" + net::jsonEscape(e) + "\"}");
+  } else if (k == 'n') {
+    mixer::refreshNames();
+  }
+}
+
+static void wsLoop() {
+  static uint32_t lastRun = 0, lastCleanup = 0;
+  const uint32_t now = millis();
+  if (now - lastCleanup > 1000) { lastCleanup = now; ws.cleanupClients(6); }
+  if (!ws.count() || now - lastRun < 50) return;
+  lastRun = now;
+  const uint32_t nv = mixer::namesVersion();
+  std::lock_guard<std::mutex> lk(s_clMtx);
+  bool polls = false;
+  for (auto &cl : s_cl) if (cl.id && cl.log && cl.polls) polls = true;
+  mixer::setLogPolls(polls);
+  for (auto &cl : s_cl) {
+    if (!cl.id) continue;
+    AsyncWebSocketClient *c = ws.client(cl.id);
+    if (!c) { mixer::unwatch(cl.id); cl.id = 0; continue; }
+    if (!c->canSend()) continue;                            // slow phone: catch up next time
+    if (cl.namesVer != nv) { cl.namesVer = nv; c->text("{\"t\":\"names\"," + mixer::namesJson().substring(1)); }
+    if (cl.aux) {
+      const uint32_t av = mixer::auxVersion(cl.aux);
+      if (av != cl.auxVer) { cl.auxVer = av; c->text("{\"t\":\"aux\"," + mixer::auxJson(cl.aux).substring(1)); }
+    }
+    if (now - cl.linkAt >= 1000) { cl.linkAt = now; c->text("{\"t\":\"link\"," + mixer::statusJson().substring(1)); }
+    if (cl.log && mixer::logSeq() != cl.logSeq) {
+      uint32_t last = 0;
+      String e = mixer::logJson(cl.logSeq, cl.polls, last);
+      cl.logSeq = last;
+      if (e.length() > 2) c->text("{\"t\":\"log\",\"e\":" + e + "}");
+    }
+  }
+}
+
+static void addMixerRoutes() {
+  ws.onEvent(wsEvent);
+  ws.handleHandshake([](AsyncWebServerRequest *r) { return auth::roleOf(r) == auth::Role::Admin; });
+  server.addHandler(&ws);
+  server.on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", STRIPS_JS, true); });
+  server.on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", DIAG_PAGE, false); });
+  server.on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", SETTINGS_PAGE, false); });
+
+  server.on("/api/mixer/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::settingsJson()); });
+  server.on("/api/mixer/settings", HTTP_POST, [](AsyncWebServerRequest *r) {
+    mixer::Settings s = mixer::settings();
+    String e;
+    if (r->hasParam("baud", true) || r->hasParam("sim", true))
+      e = mixer::setLink(r->hasParam("sim", true) ? formArg(r, "sim") == "1" : s.simulated,
+                         intArg(r, "baud", s.baud), intArg(r, "timeout", s.timeoutMs), intArg(r, "gap", s.pollGapMs));
+    if (e.isEmpty() && r->hasParam("shown", true)) e = mixer::setShown(formArg(r, "shown"));
+    if (e.isEmpty() && r->hasParam("simLatency", true))
+      e = mixer::setSim(intArg(r, "simLatency", s.simLatencyMs), intArg(r, "simDrop", s.simDropPct),
+                        intArg(r, "simBusy", s.simBusyPct), intArg(r, "simActivity", s.simActivityS));
+    sendResult(r, e, mixer::settingsJson());
+  });
+  server.on("/api/mixer/raw", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::sendRaw(formArg(r, "cmd"))); });
+  server.on("/api/mixer/ping", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::pingStart(intArg(r, "n", 20))); });
+  server.on("/api/mixer/sweep", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::sweepStart(intArg(r, "aux", 1))); });
+  server.on("/api/mixer/test", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::pingJson()); });
+  server.on("/api/mixer/names", HTTP_POST, [](AsyncWebServerRequest *r) { mixer::refreshNames(); r->send(200, "text/plain", "ok"); });
+  server.on("/api/mixer/clear", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "what") == "log") mixer::clearLog(); else mixer::clearStats();
+    r->send(200, "text/plain", "ok");
+  });
+  server.on("/api/mixer/log.txt", HTTP_GET, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", mixer::logText());
+    res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-mixer-log.txt\"");
+    res->addHeader("Cache-Control", "no-store");
+    r->send(res);
+  });
+  // After the /api/mixer/... routes: a plain "/api/mixer" handler also matches "/api/mixer/...".
+  server.on("/api/mixer", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::statusJson()); });
+}
+
+// ---- appearance: accent colour (Settings > Appearance) ----------------------
+
+static Preferences uiPrefs;
+static String s_accent;                   // "" = default
+
+static bool validColour(const String &c) {
+  if (c.length() != 7 || c[0] != '#') return false;
+  for (int i = 1; i < 7; i++) if (!isxdigit((unsigned char)c[i])) return false;
+  return true;
+}
+
+static void addAppearanceRoutes() {
+  uiPrefs.begin("ui", false);
+  s_accent = uiPrefs.getString("accent", "");
+  // Tiny stylesheet after /touch.css; not cached, so a new colour shows on the next page load.
+  server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/css",
+        s_accent.length() ? ":root{--accent:" + s_accent + "}" : String(""));
+    res->addHeader("Cache-Control", "no-cache");
+    r->send(res);
+  });
+  server.on("/api/settings/ui", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, "{\"accent\":\"" + (s_accent.length() ? s_accent : String("#4a8fcc")) + "\",\"default\":\"#4a8fcc\"}");
+  });
+  server.on("/api/settings/ui", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String c = formArg(r, "accent"); c.toLowerCase();
+    if (c == "#4a8fcc" || c.isEmpty()) { s_accent = ""; uiPrefs.remove("accent"); }
+    else if (!validColour(c)) { r->send(400, "text/plain", "Use a colour like #4395d1."); return; }
+    else { s_accent = c; uiPrefs.putString("accent", c); }
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+// ---- backup / restore (admin) --------------------------------------------------
+// The backup is one JSON file. Restore happens in the browser, which sends the
+// file's parts back through the normal settings APIs, plus /api/restore/secrets
+// for the network and password entries.
+
+static String backupJson(bool secrets) {
+  String j = "{\"app\":\"" APP_NAME "\",\"format\":" + String(settings::SCHEMA);
+  j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
+  j += ",\"mixer\":" + mixer::settingsJson();
+  j += ",\"accent\":\"" + s_accent + "\"";
+  if (secrets) {
+    j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
+         net::jsonEscape(net::savedPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
+  }
+  return j + "}";
+}
+
+static void addBackupRoutes() {
+  server.on("/restore.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", RESTORE_JS, true); });
+  server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
+    bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
+    AsyncWebServerResponse *res = r->beginResponse(200, "application/json", backupJson(secrets));
+    res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-backup.json\"");
+    res->addHeader("Cache-Control", "no-store");
+    r->send(res);
+  });
+  server.on("/api/restore/secrets", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e;
+    if (formArg(r, "admin").length()) e = auth::importAdminHash(formArg(r, "admin"));
+    if (e.length()) { r->send(400, "text/plain", e); return; }
+    if (formArg(r, "host").length() && !net::setHostname(formArg(r, "host"))) {
+      r->send(400, "text/plain", "The backup's device name isn't valid."); return;
+    }
+    // Wi-Fi last: joining may move the device to another network.
+    if (formArg(r, "ssid").length()) net::requestConnect(formArg(r, "ssid"), formArg(r, "pass"));
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addAuthRoutes() {
+  server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (!auth::adminSet()) redirect(r, "/setup"); else sendProgmem(r, "text/html", LOGIN_PAGE, false);
+  });
+  server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (auth::adminSet()) redirect(r, "/login"); else sendProgmem(r, "text/html", SETUP_PAGE, false);
+  });
+  server.on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", USERS_PAGE, false); });
+  server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, meJson(r)); });
+
+  // Before /api/setup: a plain "/api/setup" handler also matches "/api/setup/...".
+  server.on("/api/setup/restore", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::setupFromBackup(formArg(r, "admin"), res);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); } else r->send(res);
+  });
+  server.on("/api/setup", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::setupAdmin(formArg(r, "pw"), res);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); } else r->send(res);
+  });
+  server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::Role role = auth::Role::None;
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::loginPassword(formArg(r, "pw"), res, role);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); return; }
+    res->addHeader("X-Role", auth::roleName(role));
+    r->send(res);
+  });
+  server.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    auth::logout(r, res);
+    r->send(res);
+  });
+  server.on("/api/users/admin", HTTP_POST, [](AsyncWebServerRequest *r) {
+    sendResult(r, auth::changeAdminPassword(formArg(r, "current"), formArg(r, "next")));
+  });
+  server.on("/api/users/factoryreset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "confirm") != "RESET") { r->send(400, "text/plain", "Type RESET to confirm."); return; }
+    r->send(200, "text/plain", "ok");
+    s_factoryResetAt = millis() + 1500;   // after the reply has gone out
+  });
+  server.on("/api/users/signoutall", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::signOutAll();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addFirmwareRoutes() {
+  server.on("/firmware", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", FIRMWARE_PAGE, false); });
+  server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
+  server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e = ota::rollBackNow();
+    if (e.isEmpty()) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", e);
+  });
+  // Firmware upload: the body arrives in chunks via the upload callback;
+  // the request callback runs once at the end and sends the verdict.
+  server.on("/api/fw/upload", HTTP_POST,
+    [](AsyncWebServerRequest *r) {
+      if (s_uploadError.length()) {
+        r->send(400, "text/plain", s_uploadError);
+      } else if (!s_uploadDone) {
+        r->send(400, "text/plain", "No firmware file received.");
+      } else {
+        r->send(200, "text/plain", "ok");
+        ota::scheduleRestart();
+      }
+    },
+    [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
+      if (index == 0) {
+        s_uploadDone = false;
+        // Upload chunks can arrive before the access check runs, so check here too.
+        s_uploadError = auth::roleOf(r) == auth::Role::Admin
+            ? ota::uploadStart(filename, r->contentLength())
+            : String("Admin sign-in needed.");
+      }
+      if (s_uploadError.length()) return;            // ignore the rest of a rejected file
+      if (len) s_uploadError = ota::uploadChunk(data, len, index);
+      if (s_uploadError.isEmpty() && final) {
+        s_uploadError = ota::uploadFinish();
+        s_uploadDone = s_uploadError.isEmpty();
+      }
+      if (s_uploadError.length()) ota::uploadAbort();
+    });
+}
+
+static void addNetworkRoutes() {
+  server.on("/network", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", NETWORK_PAGE, false); });
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, statusJson()); });
+  server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::scanJson()); });
+  server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String ssid = formArg(r, "ssid"); ssid.trim();
+    String pass = formArg(r, "pass");
+    if (ssid.isEmpty() || ssid.length() > 32) { r->send(400, "text/plain", "Network name must be 1-32 characters."); return; }
+    if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
+      r->send(400, "text/plain", "Wi-Fi passwords are 8-63 characters (or blank for an open network)."); return;
+    }
+    net::requestConnect(ssid, pass);
+    r->send(200, "text/plain", "ok");
+  });
+  server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
+  });
+  server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
+    net::requestForget();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+void begin() {
+  // Diagnostic: log every request while the setup hotspot is up
+  // (build with -DCAPTIVE_DIAG=1 to enable)
+  server.addMiddleware([](AsyncWebServerRequest *r, ArMiddlewareNext next) {
+    if (CAPTIVE_DIAG && net::mode() == net::Mode::Hotspot) {
+      String ua = r->hasHeader("User-Agent") ? r->getHeader("User-Agent")->value() : String("-");
+      if (ua.length() > 70) ua = ua.substring(0, 70) + "...";
+      Serial.printf("[%7.1fs] http: %s %s%s from %s [%s]\r\n", millis() / 1000.0,
+                    r->methodToString(), r->host().c_str(), r->url().c_str(),
+                    r->client()->remoteIP().toString().c_str(), ua.c_str());
+    }
+    next();
+  });
+  server.addMiddleware(guard);
+  addAuthRoutes();
+  addMixerRoutes();
+  addAppearanceRoutes();
+  addBackupRoutes();
+  addFirmwareRoutes();
+  addNetworkRoutes();
+
+  for (const char *path : PROBE_PATHS) {
+    server.on(path, HTTP_ANY, [](AsyncWebServerRequest *r) {
+      if (net::mode() == net::Mode::Hotspot) redirectToPortal(r);
+      else r->send(404, "text/plain", "Not found");
+    });
+  }
+
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *r) {
+    // RFC 8908 Captive Portal API: tell phones that ask that sign-in is needed and where.
+    if (net::mode() == net::Mode::Hotspot && r->hasHeader("Accept") &&
+        r->getHeader("Accept")->value().indexOf("captive+json") >= 0) {
+      String j = "{\"captive\":true,\"user-portal-url\":\"http://" + net::ip().toString() + "/\"}";
+      AsyncWebServerResponse *res = r->beginResponse(200, "application/captive+json", j);
+      res->addHeader("Cache-Control", "private, no-store");
+      r->send(res);
+      return;
+    }
+    sendProgmem(r, "text/html", MIX_PAGE, false);
+  });
+  server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/css", TOUCH_CSS, true); });
+  server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", NAV_JS, true); });
+
+  // Captive portal: in hotspot mode, anything else (phone "is there internet?"
+  // checks, typed URLs) gets redirected to the home page.
+  server.onNotFound([](AsyncWebServerRequest *r) {
+    if (net::mode() == net::Mode::Hotspot) redirectToPortal(r);
+    else r->send(404, "text/plain", "Not found");
+  });
+
+  server.begin();
+  s_started = true;
+  Serial.printf("[%7.1fs] web: server started on port 80\r\n", millis() / 1000.0);
+}
+
+}  // namespace web
