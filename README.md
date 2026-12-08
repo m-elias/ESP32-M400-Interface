@@ -10,9 +10,10 @@ mix from a web page served by a small ESP32 board next to the mixer.
 
 | Part | Notes |
 |---|---|
-| LilyGO T-Internet-POE (ESP32, LAN8720 Ethernet) | Main board. Wired Ethernet, Wi-Fi as fallback. Powered from its USB-C port (power only). |
-| WT32-ETH01 | Alternative board, same firmware (`wt32-eth01` build). |
-| MAX3232 RS-232 level shifter | Powered from the board's **3.3 V** so its logic levels are safe for the ESP32. |
+| [LilyGO T-Internet-POE](https://lilygo.cc/products/t-internet-poe) (ESP32, LAN8720 Ethernet) | Main board. Wired Ethernet, Wi-Fi as fallback. Powered from its USB-C port (power only). Tested on v1.0; the newer V2 is untested. |
+| LilyGO downloader board (CH340C) | Programmer for the LilyGO: "Option 2" on the [LilyGO product page](https://lilygo.cc/products/t-internet-poe). Any 3.3 V USB-to-serial adapter also works. |
+| [WT32-ETH01](https://en.wireless-tag.com/product-item-2.html) | Alternative board, same firmware (`wt32-eth01` build). Needs a 3.3 V USB-to-serial adapter to program. |
+| MAX3232 RS-232 to TTL module, DB9, 4-pin VCC/RXD/TXD/GND (e.g. [ProtoSupplies](https://protosupplies.com/product/max3232-ttl-to-rs-232-interface-module/)) | Generic module sold by many vendors. Powered from the board's **3.3 V** so its logic levels are safe for the ESP32. |
 | Null-modem (TX/RX crossed) DB9 cable | To the M-400's rear RS-232C port. |
 
 On the M-400: set the rear **RS-232C/MIDI** switch to **RS-232C**. The mixer
