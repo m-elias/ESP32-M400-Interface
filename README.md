@@ -88,6 +88,8 @@ tried on the bench without the mixer.
   keeps working after a switch. Before that, each had its own MAC and IP, and
   computers and phones kept the old `.local` answer cached for a minute or
   two. The first time v0.1.2 is on Ethernet it gets the IP its Wi-Fi had.
+  Measured: about 5 s from pulling the cable to back on Wi-Fi, about 2 s from
+  plugging it in to back on Ethernet.
 
 ## Building
 
