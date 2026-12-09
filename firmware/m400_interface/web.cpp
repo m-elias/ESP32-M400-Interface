@@ -455,7 +455,8 @@ static String *s_qrOut = nullptr;
 static void qrToSvg(esp_qrcode_handle_t q) {
   const int n = esp_qrcode_get_size(q), b = 4;          // 4-module quiet zone
   String &o = *s_qrOut;
-  o = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 " + String(n + 2 * b) + " " + String(n + 2 * b) +
+  const String px = String((n + 2 * b) * 8);           // a size as well as a viewBox: some browsers assume 300x150 otherwise
+  o = "<svg xmlns='http://www.w3.org/2000/svg' width='" + px + "' height='" + px + "' viewBox='0 0 " + String(n + 2 * b) + " " + String(n + 2 * b) +
       "' shape-rendering='crispEdges'><rect width='100%' height='100%' fill='#fff'/><path fill='#000' d='";
   for (int y = 0; y < n; y++)
     for (int x = 0; x < n; x++) {
