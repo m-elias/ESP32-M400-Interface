@@ -932,7 +932,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
     <div id="faders"></div>
-    <p class="hint">Grab a round handle and slide it: slowly for small changes, quickly to go further. Move your finger away from the fader while sliding for even finer control. Tap a level to type one.</p>
+    <p class="hint" id="howTo"></p>
   </div>
   </div>
   </div>
@@ -947,7 +947,15 @@ let names=null, shown=[], aux=0, link=null, me=null, ready=false;   // me: the m
 try{ aux=+localStorage.getItem('mixAux')||1; }catch(e){ aux=1; }
 const pend={};                                          // fader moves waiting to go out
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
-function drawSpeed(){ const v=faderSpeed(); $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':''); }
+const HOWTO={
+  0:'Grab a round handle and slide it: slowly for small changes, quickly to go further.',
+  3:'Grab a round handle and slide it. It moves a third as far as your finger, for fine changes.',
+  1:'Grab a round handle and slide it. It stays under your finger.'};
+function drawSpeed(){
+  const v=faderSpeed();
+  $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':'');
+  $('howTo').textContent=HOWTO[v]+' Move your finger away from the fader while sliding for '+(v==1?'':'even ')+'finer control. Tap a level to type one.';
+}
 $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('faderSpeed',b.dataset.s); }catch(e){} drawSpeed(); });
 drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
