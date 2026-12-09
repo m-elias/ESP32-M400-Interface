@@ -48,9 +48,10 @@ web page's **Firmware** tab with the `-ota.bin` file.
 
 ### Musicians
 
-Each musician picks their name on the sign-in page. A new musician's password
+Each musician picks their name on the sign-in page. A new (or reset) musician's password
 is their name; the first sign-in asks them to choose their own (4+ letters or
-numbers, not their name). Their page has:
+numbers, not their name). The sign-in page doesn't say this, so tell them
+when you add or reset them. Their page has:
 
 - a **Mix** list with only the auxes the admin ticked for them (named as on
   the M-400, e.g. `IEM1 L`), the mix level and the channel faders;

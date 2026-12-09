@@ -459,7 +459,7 @@ const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.inn
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }
 function hint(){
-  $('pwHint').textContent=who()=='admin'?'Admin password.':'First time? Your password is your name, exactly as shown. You\'ll then pick your own.';
+  $('pwHint').textContent=who()=='admin'?'Admin password.':'Forgot your password? Ask the sound desk to reset it.';
 }
 async function names(){
   try{
