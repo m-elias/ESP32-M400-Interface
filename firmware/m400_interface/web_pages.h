@@ -882,11 +882,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
 <body><div class="container">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
-  <div class="card" id="meCard" style="display:none">
-    <div class="whoami"><b id="meName"></b>
-      <button class="touch-button secondary" id="pwBtn" style="flex:none;min-height:44px;padding:8px 14px" onclick="showPw(true)">Password</button>
-      <button class="touch-button secondary" style="flex:none;min-height:44px;padding:8px 14px" onclick="navSignOut()">Sign out</button></div>
-  </div>
   <div class="card" id="pwCard" style="display:none">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="pwTitle">Change your password</h2>
     <p class="hint" id="pwWhy"></p>
@@ -904,7 +899,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   <div class="card">
     <div class="mixbar">
       <div class="form-group" style="margin:0;flex:1 1 220px">
-        <label for="aux">Mix</label>
+        <label for="aux" id="auxLbl">Mix</label>
         <select id="aux" onchange="pick(+this.value)"></select>
       </div>
     </div>
@@ -932,6 +927,11 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <p class="hint" id="savedInfo"></p>
   </div>
   </div>
+  </div>
+  <div class="card" id="meCard" style="display:none">
+    <div class="whoami"><b id="meName"></b>
+      <button class="touch-button secondary" id="pwBtn" style="flex:none;min-height:44px;padding:8px 14px" onclick="showPw(true)">Password</button>
+      <button class="touch-button secondary" style="flex:none;min-height:44px;padding:8px 14px" onclick="navSignOut()">Sign out</button></div>
   </div>
 </div>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
@@ -979,7 +979,7 @@ function onNames(m){
   const rebuild=!names||names.shown.join()!==m.shown.join()||names.in.join()!==m.in.join();
   names=m; shown=m.shown;
   if(rebuild) strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch})));
-  if(ready) fillAux(); $('ftitle').textContent=auxLabel(aux);
+  if(ready) fillAux(); $('ftitle').textContent=auxLabel(aux); drawSaved();
   $('scene').textContent=m.scene>=0?'Scene '+String(m.scene).padStart(3,'0')+(m.sceneName?' · '+m.sceneName:''):'';
 }
 function onAux(m){
@@ -998,15 +998,20 @@ function onLink(m){
 }
 // ---- the musician's own bits ----
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function drawSaved(){     // also redrawn when the aux names arrive
+  if(!me) return;
+  const s=me.saved;
+  $('savedInfo').textContent=s?'Saved from '+auxLabel(s.aux)+(s.at?', '+when(s.at):'')+'. Recall puts it on the mix shown above.':
+    'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
+  $('recallBtn').disabled=!s;
+}
 function drawMe(){
   $('meCard').style.display=me?'':'none';
   $('savedCard').style.display=me?'':'none';
   if(!me) return;
   $('meName').textContent=me.name;
-  const s=me.saved;
-  $('savedInfo').textContent=s?'Saved from '+auxLabel(s.aux)+(s.at?', '+when(s.at):'')+'. Recall puts it on the mix shown above.':
-    'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
-  $('recallBtn').disabled=!s;
+  $('auxLbl').textContent=me.name;     // the musician's name heads their mix choice
+  drawSaved();
   if(me.mustChange) showPw(true,true);
 }
 function showPw(on,forced){
