@@ -728,7 +728,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
         '<div class="pinline" id="pinLine" style="display:none"></div>';
     } else if(role=='user'){
       // A musician: one slim bar, like the DMX Deck's operator bar.
-      bar.innerHTML='<div class="tabs op"><span>Signed in as <b>'+esc(name||'')+'</b></span>'+
+      bar.innerHTML='<div class="tabs op"><span class="opname">User: <b>'+esc(name||'')+'</b></span>'+
         '<a href="#" onclick="navPassword();return false">Password</a>'+
         '<a href="#" class="on" onclick="navSignOut();return false">Sign out</a></div>';
     } else { bar.innerHTML=''; bar.style.display='none'; return; }

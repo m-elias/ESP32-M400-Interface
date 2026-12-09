@@ -551,7 +551,8 @@ select { padding-right:48px; cursor:pointer;
 @media (min-width:900px) { .tabbar .tabs a { font-size:18px; font-weight:600; padding:12px 4px; } }
 /* Operator bar: same look as the tabs */
 .tabbar .tabs.op { border:1px solid #3a4658; padding:0; }
-.tabbar .tabs.op span { flex:1; padding:11px 14px; background:#1a2230; text-align:left; }
+.tabbar .tabs.op .opname b { font-weight:600; color:#e2e6ec; }
+.tabbar .tabs.op span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; padding:11px 14px; background:#1a2230; text-align:left; }
 .tabbar .tabs.op a { flex:none; padding:11px 18px; text-decoration:none; border-left:1px solid #3a4658; }
 .banner-slot { margin:0 0 15px; height:42px; }   /* fixed: a banner can never move the cards */
 .banner-slot .status { height:42px; box-sizing:border-box; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -605,4 +606,8 @@ h3.sub { font-size:16px; margin:14px 0 4px; color:#93a0b3; font-weight:600; }
 .log .d3, .log .d3 .a { color:#ff8a7a; }
 .log .poll { opacity:.6; }
 .btn-row a.touch-button { text-decoration:none; }
+/* Musician bar: smaller buttons so more of the name shows (after the .op rules above) */
+.tabbar .tabs.op a { font-size:15px; }
+@media (max-width:420px) { .tabbar .tabs.op a { padding:11px 11px; } .tabbar .tabs.op span { padding:11px 10px; } }
 )rawliteral";
+
