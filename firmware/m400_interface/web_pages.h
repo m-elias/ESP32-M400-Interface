@@ -720,20 +720,27 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
     if(l){ const on=navPinned(); l.style.display=on?'':'none'; if(on){ if(!l.innerHTML) l.innerHTML='&nbsp;'; tick(); pinT=setInterval(tick,3000); } }
     document.dispatchEvent(new Event('pinchange'));
   }
-  function draw(role){
+  window.navPassword=()=>{ if(window.pwFromNav) pwFromNav(); else location.href='/'; };
+  function draw(role,name){
     if(role=='admin'){
       bar.innerHTML='<div class="tabs">'+TABS.map(t=>`<a href="${t[0]}"${t[0]==here?' class="on"':''}>`+
         `<span class="lg">${t[1]}</span><span class="sm">${t[2]}</span></a>`).join('')+'</div>'+
         '<div class="pinline" id="pinLine" style="display:none"></div>';
+    } else if(role=='user'){
+      // A musician: one slim bar, like the DMX Deck's operator bar.
+      bar.innerHTML='<div class="tabs op"><span>Signed in as <b>'+esc(name||'')+'</b></span>'+
+        '<a href="#" onclick="navPassword();return false">Password</a>'+
+        '<a href="#" class="on" onclick="navSignOut();return false">Sign out</a></div>';
     } else { bar.innerHTML=''; bar.style.display='none'; return; }
     bar.style.display='';
     pin();
   }
-  let last=null; try{ last=localStorage.getItem('navRole'); }catch(e){}
-  if(last) draw(last);
+  let last=null, lastName=''; try{ last=localStorage.getItem('navRole'); lastName=localStorage.getItem('navName')||''; }catch(e){}
+  if(last) draw(last,lastName);
   fetch('/api/me').then(r=>r.json()).then(m=>{
-    try{ localStorage.setItem('navRole',m.role); }catch(e){}
-    if(m.role!==last) draw(m.role);
+    const name=m.user?m.user.name:'';
+    try{ localStorage.setItem('navRole',m.role); localStorage.setItem('navName',name); }catch(e){}
+    if(m.role!==last||name!==lastName) draw(m.role,name);
   }).catch(()=>{});
 })();
 )rawliteral";
@@ -899,7 +906,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   <div class="card">
     <div class="mixbar">
       <div class="form-group" style="margin:0;flex:1 1 220px">
-        <label for="aux" id="auxLbl">Mix</label>
+        <label for="aux">Mix</label>
         <select id="aux" onchange="pick(+this.value)"></select>
       </div>
     </div>
@@ -927,11 +934,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <p class="hint" id="savedInfo"></p>
   </div>
   </div>
-  </div>
-  <div class="card" id="meCard" style="display:none">
-    <div class="whoami"><b id="meName"></b>
-      <button class="touch-button secondary" id="pwBtn" style="flex:none;min-height:44px;padding:8px 14px" onclick="showPw(true)">Password</button>
-      <button class="touch-button secondary" style="flex:none;min-height:44px;padding:8px 14px" onclick="navSignOut()">Sign out</button></div>
   </div>
 </div>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
@@ -1006,20 +1008,17 @@ function drawSaved(){     // also redrawn when the aux names arrive
   $('recallBtn').disabled=!s;
 }
 function drawMe(){
-  $('meCard').style.display=me?'':'none';
   $('savedCard').style.display=me?'':'none';
   if(!me) return;
-  $('meName').textContent=me.name;
-  $('auxLbl').textContent=me.name;     // the musician's name heads their mix choice
   drawSaved();
   if(me.mustChange) showPw(true,true);
 }
+function pwFromNav(){ if(me&&!me.mustChange) showPw(true); }   // the bar's Password link
 function showPw(on,forced){
   $('pwCard').style.display=on?'':'none';
   $('mixArea').style.display=on&&forced?'none':'';
   $('curG').style.display=forced?'none':'';
   $('pwCancel').style.display=forced?'none':'';
-  $('pwBtn').style.display=on&&forced?'none':'';
   $('pwTitle').textContent=forced?'Choose your own password':'Change your password';
   $('pwWhy').textContent=forced?'Welcome, '+me.name+'! Pick a password only you know before you start.':'';
   ['cur','nw','nw2'].forEach(i=>$(i).value='');
