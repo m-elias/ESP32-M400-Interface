@@ -768,8 +768,11 @@ function parseDb(t){
 // Strips(box, layoutBar, onChange, opt) -> {build(labels), set(i,level), held(), count()}
 // labels: [{num, name}]. onChange(i, level) while a fader moves.
 // Like a physical fader: grab the round handle and slide it; touches elsewhere
-// scroll the page. Moving your finger away from the fader while dragging gives
-// 1/2, 1/4, 1/8 speed. Tap the value to type an exact level.
+// scroll the page. The handle moves slower than the finger: fader speed
+// (Slow 1/3, Medium 1/2, Fast 1/1, remembered per browser in 'faderSpeed').
+// Moving your finger away from the fader while dragging slows it a further
+// 2, 4 or 8 times. Tap the value to type an exact level.
+function faderSpeed(){ let v=3; try{ v=+localStorage.getItem('faderSpeed')||3; }catch(e){} return [1,2,3].includes(v)?v:3; }
 // Layout: rows (phone) or columns, Auto / Rows / Columns remembered per browser.
 function Strips(box,bar,onChange,opt){
   opt=opt||{};
@@ -820,14 +823,14 @@ function Strips(box,bar,onChange,opt){
     el.onpointerdown=e=>{
       if(!e.target.closest('.knob')) return;
       const cols=box.classList.contains('cols'), r=el.getBoundingClientRect();
-      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,
+      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,speed:faderSpeed(),
          mid:cols?r.left+r.width/2:r.top+r.height/2, len:(cols?r.height:r.width)-el.querySelector('.knob').offsetWidth};
       numText=num.textContent; held=i; el.setPointerCapture(e.pointerId);
     };
     el.onpointermove=e=>{
       if(!d||e.pointerId!==d.id) return;
       const along=d.cols?d.y-e.clientY:e.clientX-d.x, g=gainFor((d.cols?e.clientX:e.clientY)-d.mid);
-      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g)); d.x=e.clientX; d.y=e.clientY;
+      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g/d.speed)); d.x=e.clientX; d.y=e.clientY;
       num.textContent=g>1?'1/'+g+'×':numText;
       const l=posToDb(d.p);
       pos[i]=d.p;
@@ -891,6 +894,10 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
       </div>
       <div class="seg" id="layout" style="flex:0 1 300px"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div>
     </div>
+    <div class="mixbar" style="margin-top:10px;align-items:center">
+      <span class="hint" style="margin:0;flex:none">Fader speed</span>
+      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="3">Slow</button><button data-s="2">Medium</button><button data-s="1">Fast</button></div>
+    </div>
     <p class="hint" id="scene"></p>
   </div>
   <div class="card" id="noAux" style="display:none">
@@ -923,6 +930,9 @@ let names=null, shown=[], aux=0, link=null, me=null, ready=false;   // me: the m
 try{ aux=+localStorage.getItem('mixAux')||1; }catch(e){ aux=1; }
 const pend={};                                          // fader moves waiting to go out
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
+function drawSpeed(){ const v=faderSpeed(); $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':''); }
+$('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('faderSpeed',b.dataset.s); }catch(e){} drawSpeed(); });
+drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
 master.build([{num:'',name:'Mix level'}]);
