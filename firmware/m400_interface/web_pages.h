@@ -904,11 +904,9 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   </div>
   <div id="mixArea">
   <div class="card">
-    <div class="mixbar">
-      <div class="form-group" style="margin:0;flex:1 1 220px">
-        <label for="aux">Mix</label>
-        <select id="aux" onchange="pick(+this.value)"></select>
-      </div>
+    <div class="auxrow">
+      <label for="aux">Mix</label>
+      <select id="aux" onchange="pick(+this.value)"></select>
     </div>
     <p class="hint" id="scene"></p>
   </div>
@@ -917,7 +915,12 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   </div>
   <div id="faderArea">
   <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
+    <div class="ftitlerow">
+      <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
+      <div class="quicksave" id="quickSave" style="display:none">
+        <button class="touch-button" onclick="saveMix()">Save</button>
+        <button class="touch-button secondary" id="recallBtn2" onclick="recallMix()">Recall</button></div>
+    </div>
     <div class="master-card master-in"><div id="master"></div></div>
     <div id="faders"></div>
     <div class="viewctl">
@@ -995,7 +998,7 @@ function onLink(m){
   let t='', cls='';
   // Fixed text only (no names from the mixer), so innerHTML is safe here.
   if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'+(me?'':' <a href="/diag">Diagnostics</a>'); cls='error'; }
-  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere. <a href="/settings#link">Settings &gt; Mixer link</a>'; cls='warn-box'; }
+  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer, not the M-400. <a href="/settings#link">Change</a>'; cls='warn-box'; }
   b.innerHTML=t||'&nbsp;'; b.className='status '+(t?cls:'ghost');
 }
 // ---- the musician's own bits ----
@@ -1005,10 +1008,11 @@ function drawSaved(){     // also redrawn when the aux names arrive
   const s=me.saved;
   $('savedInfo').textContent=s?'Saved from '+auxLabel(s.aux)+(s.at?', '+when(s.at):'')+'. Recall puts it on the mix shown above.':
     'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
-  $('recallBtn').disabled=!s;
+  $('recallBtn').disabled=!s; $('recallBtn2').disabled=!s;
 }
 function drawMe(){
   $('savedCard').style.display=me?'':'none';
+  $('quickSave').style.display=me?'':'none';
   if(!me) return;
   drawSaved();
   if(me.mustChange) showPw(true,true);

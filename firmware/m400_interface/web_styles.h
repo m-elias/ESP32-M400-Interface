@@ -609,5 +609,13 @@ h3.sub { font-size:16px; margin:14px 0 4px; color:#93a0b3; font-weight:600; }
 /* Musician bar: smaller buttons so more of the name shows (after the .op rules above) */
 .tabbar .tabs.op a { font-size:15px; }
 @media (max-width:420px) { .tabbar .tabs.op a { padding:11px 11px; } .tabbar .tabs.op span { padding:11px 10px; } }
+/* Mix page: label beside the mix list; Save / Recall beside the fader card title */
+.auxrow { display:flex; align-items:center; gap:12px; }
+.auxrow label { margin:0; flex:none; font-weight:600; }
+.auxrow select { flex:1; min-width:0; margin:0; }
+.ftitlerow { display:flex; align-items:center; gap:10px; border-bottom:1px solid #2d3848; margin-bottom:12px; }
+.ftitlerow h2 { flex:1; min-width:0; border:0 !important; margin:0; padding:10px 0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quicksave { display:flex; gap:6px; flex:none; }
+.quicksave .touch-button { min-height:38px; padding:6px 12px; font-size:15px; width:auto; margin:0; }
 )rawliteral";
 
