@@ -398,6 +398,7 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
 .dirty { color:#e67e22; font-size:.8em; }
+.status.warn-box a, .status.error a { color:inherit; font-weight:600; text-decoration:underline; }
 .status.warn-box { display:block; background:#e67e22; color:#fff; }
 .stepper { display:flex; align-items:stretch; gap:6px; flex:1; min-width:0; }
 .stepper input { flex:1; min-width:0; text-align:center; -moz-appearance:textfield; }

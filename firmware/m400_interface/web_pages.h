@@ -992,9 +992,10 @@ function onLink(m){
   link=m;
   const b=$('banner');
   let t='', cls='';
-  if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'; cls='error'; }
-  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere (Settings > Mixer link).'; cls='warn-box'; }
-  b.textContent=t||' '; b.className='status '+(t?cls:'ghost');
+  // Fixed text only (no names from the mixer), so innerHTML is safe here.
+  if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'+(me?'':' <a href="/diag">Diagnostics</a>'); cls='error'; }
+  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere. <a href="/settings#link">Settings &gt; Mixer link</a>'; cls='warn-box'; }
+  b.innerHTML=t||'&nbsp;'; b.className='status '+(t?cls:'ghost');
 }
 // ---- the musician's own bits ----
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
@@ -1398,7 +1399,7 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
 <body><div class="container">
   <div id="msg" class="status"></div>
   <div class="card-cols">
-  <div class="card" id="link">
+  <div class="card" id="link" style="scroll-margin-top:110px">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mixer link</h2>
     <div class="seg" id="modeSeg"><button data-v="0">Serial port (M-400)</button><button data-v="1">Simulated mixer</button></div>
     <p class="hint" id="pins"></p>
@@ -1480,7 +1481,7 @@ function seg(){ $('modeSeg').querySelectorAll('button').forEach(b=>b.className=(
 $('modeSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{ sim=b.dataset.v=='1'; seg(); });
 function show(s){
   sim=s.sim; seg();
-  $('pins').innerHTML='Serial port: TX GPIO'+s.tx+', RX GPIO'+s.rx+' (to the RS-232 level shifter, then a null-modem cable).';
+  $('pins').innerHTML='Serial port: TX GPIO'+s.tx+', RX GPIO'+s.rx+' (to the RS-232 level shifter, then a straight or null-modem DB9 cable to the M-400).';
   $('baud').value=s.baud; $('timeout').value=s.timeout; $('gap').value=s.gap; $('shown').value=s.shown;
   for(const k of ['simLatency','simDrop','simBusy','simActivity']) $(k).value=s[k];
 }
