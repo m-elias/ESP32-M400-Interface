@@ -565,7 +565,8 @@ select { padding-right:48px; cursor:pointer;
 /* ---- M-400 pages ---- */
 .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .mixbar { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:flex-end; }
-.master-card .strips.rows .strip .lbl { width:84px; }
+.master-card .strips.rows .strip .lbl { width:150px; }
+.master-in { padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #2d3848; }   /* master inside the fader card */
 .strips.master .fill, .strips.master .knob { background:#d68910; }
 .strip.unknown .knob { background:#5b6678; }
 .strip.unknown .fill { opacity:0; }

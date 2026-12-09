@@ -909,10 +909,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
       </div>
       <div class="seg" id="layout" style="flex:0 1 300px"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div>
     </div>
-    <div class="mixbar" style="margin-top:10px;align-items:center">
-      <span class="hint" style="margin:0;flex:none">Fader speed</span>
-      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
-    </div>
     <p class="hint" id="scene"></p>
   </div>
   <div class="card" id="noAux" style="display:none">
@@ -924,12 +920,14 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
       <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
     <p class="hint" id="savedInfo"></p>
   </div>
-  <div class="card master-card">
-    <div id="master"></div>
-  </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
+    <div class="master-card master-in"><div id="master"></div></div>
     <div id="faders"></div>
+    <div class="mixbar" style="margin-top:14px;align-items:center">
+      <span class="hint" style="margin:0;flex:none">Fader speed</span>
+      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
+    </div>
     <p class="hint" id="howTo"></p>
   </div>
   </div>
@@ -957,7 +955,7 @@ $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStora
 drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
-master.build([{num:'',name:'Mix level'}]);
+master.build([{num:'',name:'Mix Master Output'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
 function canMix(){ return !me||!me.mustChange; }
