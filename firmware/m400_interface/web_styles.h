@@ -398,6 +398,7 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
 .dirty { color:#e67e22; font-size:.8em; }
+.status.warn-box a, .status.error a { color:inherit; font-weight:600; text-decoration:underline; }
 .status.warn-box { display:block; background:#e67e22; color:#fff; }
 .stepper { display:flex; align-items:stretch; gap:6px; flex:1; min-width:0; }
 .stepper input { flex:1; min-width:0; text-align:center; -moz-appearance:textfield; }
@@ -529,8 +530,10 @@ select { padding-right:48px; cursor:pointer;
 .tabbar { position:sticky; top:0; z-index:8; background:#16202e; border-bottom:1px solid #2c3a4e; }
 .tabbar .tabs { display:flex; max-width:1024px; margin:0 auto; border:1px solid #3a4658; border-radius:8px; overflow:hidden; }
 .tabbar { padding:8px 10px; }
-.tabbar .tabs a { flex:1 1 0; text-align:center; padding:11px 2px; color:#d5dbe2; background:#1a2230; text-decoration:none;
-  font-size:14px; white-space:nowrap; }
+/* Tabs size to their labels (spare width shared out), so the text can be
+   larger: about 17px on a typical phone, scaling down on narrow ones. */
+.tabbar .tabs a { flex:1 1 auto; text-align:center; padding:11px 4px; color:#d5dbe2; background:#1a2230; text-decoration:none;
+  font-size:clamp(14px, 4.4vw, 17px); font-weight:500; white-space:nowrap; }
 .tabbar .tabs a + a { border-left:1px solid #3a4658; }
 .tabbar .tabs a.on { background:var(--accent-btn); color:var(--on-color); }
 .tabbar .tabs .lg { display:none; }
@@ -538,6 +541,7 @@ select { padding-right:48px; cursor:pointer;
 .tabbar .tabs.op { border:0; justify-content:space-between; align-items:center; padding:8px 15px; color:#b8c2cc; font-size:14px; }
 .tabbar .tabs.op a { flex:none; padding:6px 0; border:0; color:#dde2e8; text-decoration:underline; }
 .pinline { max-width:1024px; margin:6px auto 0; padding:0 15px; font-size:13px; color:#b8c2cc; text-align:center;
+.pinline .pinfw { color:#93a0b3; white-space:nowrap; }
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pinline b { color:#dde2e8; font-weight:600; }
 .pinline .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }

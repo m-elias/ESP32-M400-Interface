@@ -15,7 +15,9 @@
   "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
   "<meta name='apple-mobile-web-app-title' content='Monitor Mix'><meta name='theme-color' content='#111827'>" \
   "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png?v=ICONVER0'>" \
-  "<link rel='icon' type='image/png' href='/icon-192.png?v=ICONVER0'>" \
+  "<link rel='icon' type='image/png' sizes='32x32' href='/tab-32.png'>" \
+  "<link rel='icon' type='image/png' sizes='48x48' href='/tab-48.png'>" \
+  "<link rel='icon' type='image/png' sizes='192x192' href='/icon-192.png?v=ICONVER0'>" \
   "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
@@ -229,7 +231,7 @@ async function forget(){
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
 
-const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Firmware / Backup - " APP_NAME) R"rawliteral(
+const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update / Backup - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
 
@@ -560,7 +562,8 @@ load(); setInterval(load,5000);
 // ---- musicians ----
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 let auxNames=[], mus=[], open=-1;
-function auxLabel(a){ const n=auxNames[a-1]; return 'AUX '+a+(n?' · '+n:''); }
+// The M-400's aux name alone (e.g. IEM1 L); the number only for unnamed auxes.
+function auxLabel(a){ const n=(auxNames[a-1]||'').trim(); return n||'AUX '+a; }
 function auxTicks(box,sel){
   box.innerHTML=Array.from({length:16},(_,k)=>{const a=k+1,on=sel.includes(a);
     return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;}).join('');
@@ -624,6 +627,9 @@ async function delMus(id){
   const r=await post('/api/users/delete',{id}); msg(r.ok?u.name+' deleted.':r.text,r.ok); open=-1; loadMus();
 }
 loadMus();
+// Keep the list current (e.g. a musician finishing their first sign-in), but
+// not while one is open for editing, so typing isn't wiped.
+setInterval(()=>{ if(open<0&&document.visibilityState=='visible') loadMus(); },5000);
 </script></body></html>)rawliteral";
 
 
@@ -686,7 +692,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
 // ESP32-M400-Interface tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
-              ['/network','Network','Net'],['/firmware','Firmware','Update'],['/users','Users','Users']];
+              ['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']];
   const here=location.pathname;
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
@@ -705,6 +711,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
         s.mode=='hotspot'&&!s.linked?`<b>Hotspot</b> ${esc(s.hotspot)} · ${esc(s.ip)}`:
         s.linked?`<span class="dot ${q}"></span><b>${esc(s.ssid)}</b> · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
+      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
   }
   function pin(){
@@ -953,6 +960,7 @@ const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:tru
 master.build([{num:'',name:'Mix level'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
+function canMix(){ return !me||!me.mustChange; }
 function fillAux(){
   const l=auxList();
   $('aux').innerHTML=l.map(a=>`<option value="${a}">${auxLabel(a)}</option>`).join('');
@@ -965,7 +973,7 @@ function pick(a){
   aux=a; try{ localStorage.setItem('mixAux',a); }catch(e){}
   for(let i=0;i<strips.count();i++) strips.set(i,null);
   master.set(0,null);
-  live.send('w:'+aux);
+  if(canMix()) live.send('w:'+aux);
   $('ftitle').textContent=auxLabel(aux);
 }
 function onNames(m){
@@ -984,9 +992,10 @@ function onLink(m){
   link=m;
   const b=$('banner');
   let t='', cls='';
-  if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'; cls='error'; }
-  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere (Settings > Mixer link).'; cls='warn-box'; }
-  b.textContent=t||' '; b.className='status '+(t?cls:'ghost');
+  // Fixed text only (no names from the mixer), so innerHTML is safe here.
+  if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'+(me?'':' <a href="/diag">Diagnostics</a>'); cls='error'; }
+  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere. <a href="/settings#link">Settings &gt; Mixer link</a>'; cls='warn-box'; }
+  b.innerHTML=t||'&nbsp;'; b.className='status '+(t?cls:'ghost');
 }
 // ---- the musician's own bits ----
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
@@ -1037,7 +1046,10 @@ async function loadMe(){
     me=m.role=='user'?m.user:null;
     drawMe(); fillAux();
     if(link) onLink(link);
-    if(!ready){ ready=true; if(auxList().includes(aux)) live.send('w:'+aux); }
+    ready=true;
+    // (Re)open the mix: also after a first-time password change, when the
+    // device starts allowing this musician's auxes.
+    if(canMix()&&auxList().includes(aux)) live.send('w:'+aux);
   }catch(e){}
 }
 const live=Live(m=>{
@@ -1045,7 +1057,7 @@ const live=Live(m=>{
   else if(m.t=='me') loadMe();
   else if(m.t=='err') msg(m.msg,false);
   else if(m.t=='full') msg('Too many phones have this page open right now. It keeps trying; closing it on a phone you\'re not using helps.',false);
-},()=>{ if(ready&&auxList().includes(aux)) live.send('w:'+aux); });
+},()=>{ if(ready&&canMix()&&auxList().includes(aux)) live.send('w:'+aux); });
 loadMe();
 </script></body></html>)rawliteral";
 
@@ -1059,13 +1071,18 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 .qrow { display:flex; gap:24px; justify-content:center; flex-wrap:wrap; }
 .qbox { flex:0 1 260px; }
 .qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
-.qbox b { display:block; font-size:1.1em; margin-top:6px; color:#111; }
-.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
+.qbox b { display:block; font-size:1.1em; color:#111; }
+.qstep { font-size:1.15em; font-weight:700; color:#111; margin:18px 0 0 !important; }
+.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; min-height:1.3em; margin:2px 0 6px; }
+/* Print only the card: no tabs, no status line, and no browser header/footer
+   (a zero page margin leaves no room for them; the body supplies the margin). */
+@page { margin:0; }
 @media print {
-  body { background:#fff !important; }
-  .noprint, .nav-bar, #lostBanner { display:none !important; }
-  .container { padding:0 !important; max-width:none !important; }
-  .qcard { box-shadow:none; border:2px solid #000; margin-top:1cm; }
+  html, body { background:#fff !important; }
+  body { padding:1.5cm !important; }
+  .noprint, .tabbar, #tabbar, #lostBanner { display:none !important; }
+  .container { padding:0 !important; margin:0 auto !important; max-width:none !important; }
+  .qcard { box-shadow:none; border:2px solid #000; margin:0 auto; break-inside:avoid; }
 }
 </style>
 <body><div class="container">
@@ -1075,20 +1092,23 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
     <div class="form-group"><label for="addr">The code opens</label><select id="addr" onchange="draw()"></select>
       <p class="hint">The name works on most phones. Pick the number if some Android phones can't open it; then reserve that address for the device in the router so it doesn't change.</p></div>
     <div class="form-group"><label for="ttl">Heading</label><input type="text" id="ttl" maxlength="40" value="Monitor mix" oninput="draw()"></div>
-    <div class="form-group"><label for="sub">Line under it</label><input type="text" id="sub" maxlength="80" value="Scan, pick your name and sign in." oninput="draw()"></div>
     <h3 class="sub">Wi-Fi code (optional)</h3>
     <p class="hint">A second code that joins the phone to the network the musicians use. Leave the name blank for none. Not saved anywhere.</p>
     <div class="form-group"><label for="wssid">Network name</label><input type="text" id="wssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()"></div>
     <div class="form-group"><label for="wpass">Wi-Fi password</label><input type="text" id="wpass" maxlength="63" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()">
       <label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" id="wshow" checked onchange="draw()" style="width:22px;height:22px;flex:none">Print the password under the code</label></div>
-    <button class="touch-button" onclick="print()">Print</button>
+    <div class="btn-row"><button class="touch-button" onclick="print()">Print</button>
+      <button class="touch-button secondary" onclick="saveCard()">Save as picture</button></div>
+    <p class="hint">Save as picture makes a PNG of the card, for sending or for your photos. A long press on a code also saves it as a picture.</p>
   </div>
   <div class="qcard">
     <h1 id="cTtl"></h1>
-    <p id="cSub"></p>
     <div class="qrow">
-      <div class="qbox" id="wBox" style="display:none"><img id="wImg" alt=""><b>1. Join the Wi-Fi</b><span id="wTxt"></span></div>
-      <div class="qbox"><img id="mImg" alt=""><b id="mLbl">Open the mix page</b><span id="mTxt"></span></div>
+      <div class="qbox" id="wBox" style="display:none"><b>1. Join the Wi-Fi</b><span id="wTxt"></span><img id="wImg" alt=""></div>
+      <div class="qbox"><b id="mLbl">1. Open the mix page</b><span id="mTxt"></span><img id="mImg" alt=""></div>
+    </div>
+    <p class="qstep" id="cStep"></p>
+    <div>
     </div>
   </div>
 </div>
@@ -1096,21 +1116,70 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 const $=id=>document.getElementById(id);
 const qr=t=>'/api/qr.svg?t='+encodeURIComponent(t);
 const wesc=t=>t.replace(/([\;,:"])/g,'\\$1');
-let tm;
+// The device draws codes as SVG; turn them into PNG pictures in the browser,
+// since photo apps can't show SVG files.
+const loadImg=src=>new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=src; });
+async function qrPng(text){
+  // Give the SVG a size: without one, Firefox treats it as 300x150 and the
+  // square code comes out squashed.
+  // (The device sets one too; replace it rather than adding a second, which
+  // makes the SVG invalid.)
+  const svg=(await (await fetch(qr(text))).text()).replace(/<svg[^>]*>/,
+    t=>t.replace(/\s(width|height)=(['"])[^'"]*\2/g,'').replace('<svg',"<svg width='600' height='600'"));
+  const img=await loadImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
+  const c=document.createElement('canvas'); c.width=c.height=600;
+  const g=c.getContext('2d'); g.imageSmoothingEnabled=false; g.drawImage(img,0,0,600,600);
+  return c;
+}
+let tm, codes={m:null,w:null};
 function draw(){
   clearTimeout(tm);
-  tm=setTimeout(()=>{
+  tm=setTimeout(async()=>{
     const url=$('addr').value;
-    $('cTtl').textContent=$('ttl').value; $('cSub').textContent=$('sub').value;
-    $('mImg').src=qr(url); $('mTxt').textContent=url;
+    $('cTtl').textContent=$('ttl').value;
+    $('mTxt').textContent=url;
     const ss=$('wssid').value.trim(), pw=$('wpass').value;
     $('wBox').style.display=ss?'':'none';
-    $('mLbl').textContent=(ss?'2. ':'')+'Open the mix page';
-    if(ss){
-      $('wImg').src=qr('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
-      $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
-    }
+    $('mLbl').textContent=(ss?'2. ':'1. ')+'Open the mix page';
+    $('cStep').textContent=(ss?'3. ':'2. ')+'Pick your name and sign in.';
+    try{
+      codes.m=await qrPng(url); $('mImg').src=codes.m.toDataURL('image/png');
+      if(ss){
+        codes.w=await qrPng('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
+        $('wImg').src=codes.w.toDataURL('image/png');
+        $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
+      } else codes.w=null;
+    }catch(e){ $('msg').textContent='Couldn\'t make the code.'; $('msg').className='status error'; $('msg').style.display='block'; }
   },250);
+}
+// The whole card as one PNG.
+function wrapText(g,t,x,y,maxW,lh){
+  const words=t.split(' '); let line='';
+  for(const w of words){ const tryL=line?line+' '+w:w; if(g.measureText(tryL).width>maxW&&line){ g.fillText(line,x,y); y+=lh; line=w; } else line=tryL; }
+  if(line){ g.fillText(line,x,y); y+=lh; }
+  return y;
+}
+async function saveCard(){
+  if(!codes.m) return;
+  const boxes=[codes.w?{c:codes.w,l:'1. Join the Wi-Fi',t:$('wTxt').textContent}:null,{c:codes.m,l:$('mLbl').textContent,t:$('mTxt').textContent}].filter(Boolean);
+  const Q=520, gap=60, W=Math.max(800,boxes.length*Q+(boxes.length+1)*gap), c=document.createElement('canvas');
+  c.width=W; c.height=Q+520;
+  const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#111'; g.textAlign='center'; g.textBaseline='top';
+  g.font='bold 64px system-ui,sans-serif'; let y=wrapText(g,$('ttl').value,W/2,50,W-80,74)+30;
+  let bottom=y;
+  boxes.forEach((b,i)=>{
+    const x=gap+i*(Q+gap)+(W-(boxes.length*Q+(boxes.length+1)*gap))/2;
+    g.fillStyle='#111'; g.font='bold 38px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y);   // step, then its detail, above the code
+    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; wrapText(g,b.t,x+Q/2,y+50,Q,36);
+    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y+100,Q,Q);
+    bottom=Math.max(bottom,y+100+Q);
+  });
+  g.fillStyle='#111'; g.font='bold 40px system-ui,sans-serif'; bottom=wrapText(g,$('cStep').textContent,W/2,bottom+30,W-80,48);
+  // trim to what was drawn
+  const out=document.createElement('canvas'); out.width=W; out.height=bottom+50;
+  out.getContext('2d').drawImage(c,0,0);
+  const a=document.createElement('a'); a.download='sign-in-card.png'; a.href=out.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
 }
 (async()=>{
   let host='m400-mix', ip='';
@@ -1330,7 +1399,7 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
 <body><div class="container">
   <div id="msg" class="status"></div>
   <div class="card-cols">
-  <div class="card" id="link">
+  <div class="card" id="link" style="scroll-margin-top:110px">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mixer link</h2>
     <div class="seg" id="modeSeg"><button data-v="0">Serial port (M-400)</button><button data-v="1">Simulated mixer</button></div>
     <p class="hint" id="pins"></p>
@@ -1358,7 +1427,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <div class="form-group"><label for="simLatency">Extra reply delay (ms)</label><input type="number" id="simLatency" min="0" max="2000" step="1" inputmode="numeric"></div>
     <div class="form-group"><label for="simDrop">Commands never answered (%)</label><input type="number" id="simDrop" min="0" max="100" step="5" inputmode="numeric"></div>
     <div class="form-group"><label for="simBusy">Commands answered "busy" (%)</label><input type="number" id="simBusy" min="0" max="100" step="5" inputmode="numeric"></div>
-    <div class="form-group"><label for="simActivity">Someone at the console moves a fader every (s, 0 = never)</label><input type="number" id="simActivity" min="0" max="3600" step="5" inputmode="numeric"></div>
+    <div class="form-group"><label for="simActivity">Someone at the console moves a fader every (s, 0 = never)</label><input type="number" id="simActivity" min="0" max="3600" step="1" inputmode="numeric">
+      <p class="hint">Moves one channel's send by 3-12 dB, on a mix a page has open, so you can watch console changes arrive.</p></div>
     <button class="touch-button" onclick="saveSim()">Save simulator</button>
   </div>
   </div>
@@ -1411,7 +1481,7 @@ function seg(){ $('modeSeg').querySelectorAll('button').forEach(b=>b.className=(
 $('modeSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{ sim=b.dataset.v=='1'; seg(); });
 function show(s){
   sim=s.sim; seg();
-  $('pins').innerHTML='Serial port: TX GPIO'+s.tx+', RX GPIO'+s.rx+' (to the RS-232 level shifter, then a null-modem cable).';
+  $('pins').innerHTML='Serial port: TX GPIO'+s.tx+', RX GPIO'+s.rx+' (to the RS-232 level shifter, then a straight or null-modem DB9 cable to the M-400).';
   $('baud').value=s.baud; $('timeout').value=s.timeout; $('gap').value=s.gap; $('shown').value=s.shown;
   for(const k of ['simLatency','simDrop','simBusy','simActivity']) $(k).value=s[k];
 }
@@ -1465,7 +1535,10 @@ function drawIcon(){
 async function saveIcon(){
   const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
   const fd=new FormData();
-  fd.append('icon-192',await blob(iconTo(192,true)),'icon-192.png');
+  // Android wants a large icon; JPEG keeps it small (the device has 128 kB for files).
+  let big=null;
+  for(const q of [0.92,0.85,0.75,0.6]){ big=await new Promise(res=>iconTo(512,true).toBlob(res,'image/jpeg',q)); if(big.size<64*1024) break; }
+  fd.append('icon-512',big,'icon-512.jpg');
   fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
   const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
   if(!r.ok){ msg(await r.text(),false); return; }
