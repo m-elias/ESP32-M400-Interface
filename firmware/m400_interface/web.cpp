@@ -12,8 +12,12 @@
 #include "settings.h"
 #include "mixer.h"
 #include "users.h"
+#include "icons.h"
 #include <Preferences.h>
+#include <LittleFS.h>
+#include <qrcode.h>
 #include <mutex>
+#include <memory>
 #include <ESPAsyncWebServer.h>
 #include <WiFi.h>
 
@@ -42,7 +46,33 @@ void loop() {
   if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) settings::factoryReset();
 }
 
+// Changes with every new home-screen icon (see the icon section). Pages carry
+// it on their icon links in place of ICONVER0, so a browser that kept an old
+// icon (Firefox keeps them for good) fetches the new one.
+static uint32_t s_iconVer = 1;
+
 static void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+  if (!strcmp(type, "text/html") && strstr(data, "ICONVER0")) {
+    // Same length in and out, so the page streams straight from flash.
+    struct Patch { const char *data; size_t len; size_t at[4]; int n; char ver[9]; };
+    auto p = std::make_shared<Patch>();
+    p->data = data; p->len = strlen(data); p->n = 0;
+    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(s_iconVer % 100000000UL));
+    for (const char *f = strstr(data, "ICONVER0"); f && p->n < 4; f = strstr(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
+    AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+      const size_t n = std::min(maxLen, p->len - index);
+      memcpy(buf, p->data + index, n);
+      for (int t = 0; t < p->n; t++)
+        for (int k = 0; k < 8; k++) {
+          const size_t pos = p->at[t] + k;
+          if (pos >= index && pos < index + n) buf[pos - index] = p->ver[k];
+        }
+      return n;
+    });
+    r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+    req->send(r);
+    return;
+  }
   AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
   r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
   req->send(r);
@@ -102,7 +132,8 @@ static void redirectToPortal(AsyncWebServerRequest *r) {
 enum class Need { Public, User, Admin };   // User = a musician or the admin
 
 static Need needFor(const String &url) {
-  if (url == "/theme.css" || url == "/restore.js") return Need::Public;
+  if (url == "/theme.css" || url == "/restore.js" || url == "/manifest.json" || url.startsWith("/icon-") ||
+      url == "/favicon.ico") return Need::Public;
   if (url.startsWith("/api/")) {
     if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
         url == "/api/login" || url == "/api/login/names") return Need::Public;
@@ -110,7 +141,8 @@ static Need needFor(const String &url) {
     return Need::Admin;
   }
   if (url == "/" || url == "/ws") return Need::User;
-  if (url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" || url == "/settings") return Need::Admin;
+  if (url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" || url == "/settings" ||
+      url == "/card") return Need::Admin;
   return Need::Public;   // /login, /setup, /touch.css, scripts, captive-portal probes
 }
 
@@ -376,6 +408,142 @@ static void addAppearanceRoutes() {
   });
 }
 
+// ---- home-screen icon, app manifest, QR codes, sign-in card --------------------
+// The default icons are built in; Settings > Appearance can replace them with
+// one picture (the browser makes 192 and 180 px PNGs), kept in LittleFS. The
+// icons are also offered as "maskable": phones cut them to their own shape
+// (circle, squircle...), so the picture should keep its subject in the middle
+// 80% (the Settings preview shows the shapes). Only
+// small sizes: the file system is 128 kB, and a 512 px PNG from a browser
+// canvas can nearly fill it.
+
+static bool s_fs = false;
+static String s_iconErr;
+static File s_iconFile;
+
+static bool customIcon() { return s_fs && LittleFS.exists("/icon-192.png") && LittleFS.exists("/icon-180.png"); }
+static AsyncWebServerRequest *s_iconReq = nullptr;   // the upload in progress
+// s_iconVer (declared at the top) goes on the icon addresses in the manifest
+// and the pages, so a phone adding the page to its home screen fetches the new
+// picture instead of one it kept from before.
+static void bumpIconVer() { s_iconVer++; uiPrefs.putUInt("iconv", s_iconVer); }
+
+static void sendIcon(AsyncWebServerRequest *r, const char *file, const uint8_t *def, size_t len) {
+  AsyncWebServerResponse *res = s_fs && customIcon()
+      ? r->beginResponse(LittleFS, file, "image/png")
+      : r->beginResponse(200, "image/png", def, len);
+  res->addHeader("Cache-Control", "no-cache");
+  r->send(res);
+}
+
+static String manifestJson() {
+  if (customIcon())
+    return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
+                  "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
+                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"any\"},"
+                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"maskable\"}]}");
+  return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
+                "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
+                "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
+                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\"},"
+                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"maskable\"}]}");
+}
+
+// QR code as SVG. One code at a time (the encoder reports through a callback).
+static std::mutex s_qrMtx;
+static String *s_qrOut = nullptr;
+static void qrToSvg(esp_qrcode_handle_t q) {
+  const int n = esp_qrcode_get_size(q), b = 4;          // 4-module quiet zone
+  String &o = *s_qrOut;
+  o = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 " + String(n + 2 * b) + " " + String(n + 2 * b) +
+      "' shape-rendering='crispEdges'><rect width='100%' height='100%' fill='#fff'/><path fill='#000' d='";
+  for (int y = 0; y < n; y++)
+    for (int x = 0; x < n; x++) {
+      if (!esp_qrcode_get_module(q, x, y)) continue;
+      int run = 1;
+      while (x + run < n && esp_qrcode_get_module(q, x + run, y)) run++;
+      o += "M" + String(x + b) + " " + String(y + b) + "h" + String(run) + "v1h-" + String(run) + "z";
+      x += run - 1;
+    }
+  o += "'/></svg>";
+}
+static String qrSvg(const String &text) {
+  std::lock_guard<std::mutex> lk(s_qrMtx);
+  String out;
+  s_qrOut = &out;
+  esp_qrcode_config_t cfg = {};
+  cfg.display_func = qrToSvg;
+  cfg.max_qrcode_version = 10;
+  cfg.qrcode_ecc_level = ESP_QRCODE_ECC_MED;
+  const esp_err_t e = esp_qrcode_generate(&cfg, text.c_str());
+  s_qrOut = nullptr;
+  return e == ESP_OK ? out : String();
+}
+
+static void addPhoneRoutes() {
+  s_fs = LittleFS.begin(true);
+  { Preferences p; p.begin("ui", true); s_iconVer = p.getUInt("iconv", 1); p.end(); }   // uiPrefs opens later
+  if (!s_fs) Serial.println("LittleFS not available: custom icon off");
+  server.on("/icon-180.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
+  server.on("/icon-192.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-192.png", ICON_192, ICON_192_LEN); });
+  server.on("/icon-512.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-192.png", ICON_512, ICON_512_LEN); });
+  server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
+  server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "application/manifest+json", manifestJson());
+    res->addHeader("Cache-Control", "no-cache");
+    r->send(res);
+  });
+  server.on("/api/qr.svg", HTTP_GET, [](AsyncWebServerRequest *r) {
+    String t = r->hasParam("t") ? r->getParam("t")->value() : String();
+    if (t.isEmpty() || t.length() > 200) { r->send(400, "text/plain", "Text missing or too long."); return; }
+    String svg = qrSvg(t);
+    if (svg.isEmpty()) { r->send(400, "text/plain", "Too long for a QR code."); return; }
+    r->send(200, "image/svg+xml", svg);
+  });
+  server.on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", CARD_PAGE, false); });
+  server.on("/api/settings/icon", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, String("{\"custom\":") + (customIcon() ? "true" : "false") + ",\"fs\":" + (s_fs ? "true" : "false") +
+                ",\"total\":" + String(s_fs ? LittleFS.totalBytes() : 0) + ",\"used\":" + String(s_fs ? LittleFS.usedBytes() : 0) + "}");
+  });
+  server.on("/api/settings/icon/default", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (s_fs) { LittleFS.remove("/icon-192.png"); LittleFS.remove("/icon-180.png"); LittleFS.remove("/icon-512.png"); }
+    bumpIconVer();
+    r->send(200, "text/plain", "ok");
+  });
+  // Upload: two files, icon-192.png and icon-180.png, in one form. The old
+  // icon is removed first, so a failed upload leaves the built-in one.
+  server.on("/api/settings/icon", HTTP_POST,
+    [](AsyncWebServerRequest *r) {
+      s_iconReq = nullptr;
+      if (s_iconFile) s_iconFile.close();
+      if (s_iconErr.length()) {
+        if (s_fs) { LittleFS.remove("/icon-192.png"); LittleFS.remove("/icon-180.png"); }
+        r->send(400, "text/plain", s_iconErr);
+      }
+      else if (!customIcon()) r->send(400, "text/plain", "Both icon sizes are needed.");
+      else { bumpIconVer(); r->send(200, "text/plain", "ok"); }
+    },
+    [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
+      if (r != s_iconReq) {                          // first file of a new upload
+        s_iconReq = r;
+        s_iconErr = "";
+        if (auth::roleOf(r) != auth::Role::Admin) s_iconErr = "Admin sign-in needed.";
+        else if (!s_fs) s_iconErr = "No room for files on this device.";
+        else for (const char *f : {"/icon-192.png", "/icon-180.png", "/icon-512.png"}) LittleFS.remove(f);
+      }
+      if (s_iconErr.length()) return;                // the rest of a failed upload is ignored
+      if (index == 0) {
+        if (s_iconFile) s_iconFile.close();
+        if (filename != "icon-192.png" && filename != "icon-180.png") s_iconErr = "Unexpected file " + filename;
+        else if (!(s_iconFile = LittleFS.open("/" + filename, "w"))) s_iconErr = "Couldn't save " + filename;
+        if (s_iconErr.length()) return;
+      }
+      if (index + len > 48 * 1024) { s_iconErr = "That picture makes too big a file. Try a simpler picture."; s_iconFile.close(); LittleFS.remove("/" + filename); return; }
+      if (len && s_iconFile.write(data, len) != len) { s_iconErr = "Ran out of room saving " + filename; s_iconFile.close(); LittleFS.remove("/" + filename); return; }
+      if (final) s_iconFile.close();
+    });
+}
+
 // ---- backup / restore (admin) --------------------------------------------------
 // The backup is one JSON file. Restore happens in the browser, which sends the
 // file's parts back through the normal settings APIs, plus /api/restore/secrets
@@ -628,6 +796,7 @@ void begin() {
   server.addMiddleware(guard);
   addAuthRoutes();
   addUserRoutes();
+  addPhoneRoutes();
   addMixerRoutes();
   addAppearanceRoutes();
   addBackupRoutes();

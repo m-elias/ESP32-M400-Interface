@@ -12,7 +12,10 @@
 #define PAGE_HEAD(title) \
   "<!DOCTYPE html><html><head><meta charset='UTF-8'>" \
   "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" \
-  "<meta name='apple-mobile-web-app-capable' content='yes'>" \
+  "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
+  "<meta name='apple-mobile-web-app-title' content='Monitor Mix'><meta name='theme-color' content='#111827'>" \
+  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png?v=ICONVER0'>" \
+  "<link rel='icon' type='image/png' href='/icon-192.png?v=ICONVER0'>" \
   "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
@@ -157,7 +160,7 @@ async function load(){
   try{
     const s=await (await fetch('/api/status')).json(); last=s;
     const e=s.eth||{};
-    $('eLink').innerHTML=e.link?'<span class="badge ok">'+e.speed+' Mbps</span> '+(e.full?'full':'half')+' duplex'
+    $('eLink').innerHTML=e.link?'<span class="badge ok">'+e.speed+' Mbps</span><br>'+(e.full?'Full':'Half')+' duplex'
       :e.ok?'<span class="badge warn">No link</span>':'Not available';
     $('eAddr').innerHTML=e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');
     $('eMac').textContent=e.mac||'—';
@@ -295,7 +298,7 @@ async function load(){
 function render(f){
     info=f;
     $('ver').textContent=f.version; $('built').textContent=f.built; $('chip').textContent=f.chip;
-    $('state').innerHTML=f.pendingVerify?'<span class="badge warn">New: confirming…</span>':'<span class="badge ok">Confirmed</span>';
+    $('state').innerHTML=f.pendingVerify?'<span class="badge warn" title="The new firmware is checking it runs properly; if it doesn\'t, the previous version comes back">Confirming…</span>':'<span class="badge ok">Confirmed</span>';
     const o=f.other;
     if(o&&o.hasImage){
       $('slotCard').style.display='block';
@@ -491,7 +494,7 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
   <div id="msg" class="status"></div>
   <div class="card" id="musCard">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Musicians <span class="hint" id="musCount"></span></h2>
-    <p class="hint">Each musician signs in with their name and sees only the mixes ticked for them. A new musician's password is their name; they choose their own the first time they sign in. Tap a name to change it.</p>
+    <p class="hint">Each musician signs in with their name and sees only the mixes ticked for them. A new musician's password is their name; they choose their own the first time they sign in. Tap a musician to edit them.</p>
     <div id="musList"></div>
     <h3 class="sub">Add a musician</h3>
     <div class="form-group"><label for="addName">Name (as it shows on the sign-in list)</label>
@@ -499,6 +502,7 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
     <label>Mixes they may use</label>
     <div class="auxgrid" id="addAux"></div>
     <button class="touch-button" onclick="addMus()">Add musician</button>
+    <p class="hint" style="margin-top:14px"><a href="/card" style="color:var(--accent-lt)">Print a sign-in card</a> with a QR code for the stage.</p>
   </div>
 
   <div class="card-cols">
@@ -570,7 +574,7 @@ function drawMus(){
     const badges=(u.on?'':'<span class="badge">Off</span>')+(u.must?'<span class="badge warn">New password needed</span>':'');
     const sub=(u.aux.length?u.aux.map(auxLabel).join(', '):'No mixes ticked')+
       (u.mix?' · saved mix from AUX '+u.mix.aux+(u.mix.at?' ('+when(u.mix.at)+')':''):'');
-    return `<div class="mus"><div class="mus-head" onclick="edit(${u.id})"><b>${esc(u.name)}</b>${badges}<span class="mus-sub">${esc(sub)}</span></div>`+
+    return `<div class="mus${open===u.id?' open':''}"><div class="mus-head" role="button" tabindex="0" onclick="edit(${u.id})"><b>${esc(u.name)}</b>${badges}<span class="mus-edit">${open===u.id?'Close':'Edit'}</span><span class="mus-sub">${esc(sub)}</span></div>`+
       (open===u.id?`<div class="mus-ed">
         <div class="form-group"><label>Name</label><input type="text" id="edName" maxlength="16" value="${esc(u.name)}" autocorrect="off" spellcheck="false"></div>
         <label class="row" style="justify-content:space-between;cursor:pointer;margin:6px 0"><span>Can sign in</span>
@@ -578,7 +582,7 @@ function drawMus(){
         <label>Mixes they may use</label><div class="auxgrid" id="edAux"></div>
         <div class="btn-row"><button class="touch-button" onclick="saveMus(${u.id})">Save changes</button>
           <button class="touch-button secondary" onclick="resetMus(${u.id})">Reset password</button></div>
-        <div class="btn-row" style="margin-top:10px"><button class="touch-button secondary" onclick="signOutMus(${u.id})">Sign out their phones</button>
+        <div class="btn-row" style="margin-top:10px"><button class="touch-button secondary" onclick="signOutMus(${u.id})">Sign out</button>
           <button class="touch-button danger" onclick="delMus(${u.id})">Delete</button></div>
       </div>`:'')+'</div>';
   }).join('');
@@ -764,8 +768,16 @@ function parseDb(t){
 // Strips(box, layoutBar, onChange, opt) -> {build(labels), set(i,level), held(), count()}
 // labels: [{num, name}]. onChange(i, level) while a fader moves.
 // Like a physical fader: grab the round handle and slide it; touches elsewhere
-// scroll the page. Moving your finger away from the fader while dragging gives
-// 1/2, 1/4, 1/8 speed. Tap the value to type an exact level.
+// scroll the page. Fader speed, remembered per browser in 'faderSpeed':
+//   0 Adaptive (default): follows how fast the finger moves. Slow moves go
+//              1/6 as far as the finger (fine trims), quick sweeps go all the way.
+//   3 Slow     the handle always moves 1/3 as far as the finger.
+// Moving your finger away from the fader while dragging slows it a further
+// 2, 4 or 8 times. Tap the value to type an exact level.
+function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===3?3:0; }
+// Handle travel per finger travel for Adaptive, from finger speed in px/ms:
+// 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
+function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
 // Layout: rows (phone) or columns, Auto / Rows / Columns remembered per browser.
 function Strips(box,bar,onChange,opt){
   opt=opt||{};
@@ -816,14 +828,17 @@ function Strips(box,bar,onChange,opt){
     el.onpointerdown=e=>{
       if(!e.target.closest('.knob')) return;
       const cols=box.classList.contains('cols'), r=el.getBoundingClientRect();
-      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,
+      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,speed:faderSpeed(),t:e.timeStamp,v:0,
          mid:cols?r.left+r.width/2:r.top+r.height/2, len:(cols?r.height:r.width)-el.querySelector('.knob').offsetWidth};
       numText=num.textContent; held=i; el.setPointerCapture(e.pointerId);
     };
     el.onpointermove=e=>{
       if(!d||e.pointerId!==d.id) return;
       const along=d.cols?d.y-e.clientY:e.clientX-d.x, g=gainFor((d.cols?e.clientX:e.clientY)-d.mid);
-      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g)); d.x=e.clientX; d.y=e.clientY;
+      const dt=Math.max(1,e.timeStamp-d.t); d.t=e.timeStamp;
+      d.v=d.v*0.6+0.4*Math.abs(along)/dt;            // smoothed finger speed
+      const k=d.speed?1/d.speed:smartGain(d.v);
+      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g*k)); d.x=e.clientX; d.y=e.clientY;
       num.textContent=g>1?'1/'+g+'×':numText;
       const l=posToDb(d.p);
       pos[i]=d.p;
@@ -856,7 +871,7 @@ function Live(onMessage,onOpen){
 
 // The admin's Mix page (any aux) and a musician's page (their auxes, Save /
 // Recall, their password). Which one depends on who's signed in.
-const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
+const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
 <body><div class="container">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
@@ -887,6 +902,10 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
       </div>
       <div class="seg" id="layout" style="flex:0 1 300px"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div>
     </div>
+    <div class="mixbar" style="margin-top:10px;align-items:center">
+      <span class="hint" style="margin:0;flex:none">Fader speed</span>
+      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
+    </div>
     <p class="hint" id="scene"></p>
   </div>
   <div class="card" id="noAux" style="display:none">
@@ -904,7 +923,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
     <div id="faders"></div>
-    <p class="hint">Grab a round handle and slide it. Move your finger away from the fader while sliding for finer control. Tap a level to type one.</p>
+    <p class="hint" id="howTo"></p>
   </div>
   </div>
   </div>
@@ -919,6 +938,16 @@ let names=null, shown=[], aux=0, link=null, me=null, ready=false;   // me: the m
 try{ aux=+localStorage.getItem('mixAux')||1; }catch(e){ aux=1; }
 const pend={};                                          // fader moves waiting to go out
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
+const HOWTO={
+  0:'Grab a round handle and slide it: slowly for small changes, quickly to go further.',
+  3:'Grab a round handle and slide it. It moves a third as far as your finger, for fine changes.'};
+function drawSpeed(){
+  const v=faderSpeed();
+  $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':'');
+  $('howTo').textContent=HOWTO[v]+' Move your finger away from the fader while sliding for even finer control. Tap a level to type one.';
+}
+$('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('faderSpeed',b.dataset.s); }catch(e){} drawSpeed(); });
+drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
 master.build([{num:'',name:'Mix level'}]);
@@ -1018,6 +1047,78 @@ const live=Live(m=>{
   else if(m.t=='full') msg('Too many phones have this page open right now. It keeps trying; closing it on a phone you\'re not using helps.',false);
 },()=>{ if(ready&&auxList().includes(aux)) live.send('w:'+aux); });
 loadMe();
+</script></body></html>)rawliteral";
+
+// Printable sign-in card: QR code to the mix page (and optionally one to join
+// the Wi-Fi). Nothing on it is saved on the device.
+const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawliteral(
+<style>
+.qcard { background:#fff; color:#111; border-radius:12px; padding:28px 24px; text-align:center; max-width:640px; margin:0 auto; }
+.qcard h1 { color:#111; font-size:2em; margin:0 0 6px; text-shadow:none; }
+.qcard p { color:#333; font-size:1.15em; margin:4px 0 14px; }
+.qrow { display:flex; gap:24px; justify-content:center; flex-wrap:wrap; }
+.qbox { flex:0 1 260px; }
+.qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
+.qbox b { display:block; font-size:1.1em; margin-top:6px; color:#111; }
+.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
+@media print {
+  body { background:#fff !important; }
+  .noprint, .nav-bar, #lostBanner { display:none !important; }
+  .container { padding:0 !important; max-width:none !important; }
+  .qcard { box-shadow:none; border:2px solid #000; margin-top:1cm; }
+}
+</style>
+<body><div class="container">
+  <div id="msg" class="status noprint"></div>
+  <div class="card noprint">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Sign-in card</h2>
+    <div class="form-group"><label for="addr">The code opens</label><select id="addr" onchange="draw()"></select>
+      <p class="hint">The name works on most phones. Pick the number if some Android phones can't open it; then reserve that address for the device in the router so it doesn't change.</p></div>
+    <div class="form-group"><label for="ttl">Heading</label><input type="text" id="ttl" maxlength="40" value="Monitor mix" oninput="draw()"></div>
+    <div class="form-group"><label for="sub">Line under it</label><input type="text" id="sub" maxlength="80" value="Scan, pick your name and sign in." oninput="draw()"></div>
+    <h3 class="sub">Wi-Fi code (optional)</h3>
+    <p class="hint">A second code that joins the phone to the network the musicians use. Leave the name blank for none. Not saved anywhere.</p>
+    <div class="form-group"><label for="wssid">Network name</label><input type="text" id="wssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()"></div>
+    <div class="form-group"><label for="wpass">Wi-Fi password</label><input type="text" id="wpass" maxlength="63" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()">
+      <label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" id="wshow" checked onchange="draw()" style="width:22px;height:22px;flex:none">Print the password under the code</label></div>
+    <button class="touch-button" onclick="print()">Print</button>
+  </div>
+  <div class="qcard">
+    <h1 id="cTtl"></h1>
+    <p id="cSub"></p>
+    <div class="qrow">
+      <div class="qbox" id="wBox" style="display:none"><img id="wImg" alt=""><b>1. Join the Wi-Fi</b><span id="wTxt"></span></div>
+      <div class="qbox"><img id="mImg" alt=""><b id="mLbl">Open the mix page</b><span id="mTxt"></span></div>
+    </div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const qr=t=>'/api/qr.svg?t='+encodeURIComponent(t);
+const wesc=t=>t.replace(/([\;,:"])/g,'\\$1');
+let tm;
+function draw(){
+  clearTimeout(tm);
+  tm=setTimeout(()=>{
+    const url=$('addr').value;
+    $('cTtl').textContent=$('ttl').value; $('cSub').textContent=$('sub').value;
+    $('mImg').src=qr(url); $('mTxt').textContent=url;
+    const ss=$('wssid').value.trim(), pw=$('wpass').value;
+    $('wBox').style.display=ss?'':'none';
+    $('mLbl').textContent=(ss?'2. ':'')+'Open the mix page';
+    if(ss){
+      $('wImg').src=qr('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
+      $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
+    }
+  },250);
+}
+(async()=>{
+  let host='m400-mix', ip='';
+  try{ const s=await (await fetch('/api/status')).json(); host=s.host; ip=s.ip; }catch(e){}
+  const opts=['http://'+host+'.local/'].concat(ip?['http://'+ip+'/']:[]);
+  $('addr').innerHTML=opts.map(o=>`<option>${o}</option>`).join('');
+  draw();
+})();
 </script></body></html>)rawliteral";
 
 const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliteral(
@@ -1276,6 +1377,23 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <button class="touch-button" onclick="saveAccent()">Save colour</button>
       <button class="touch-button secondary" onclick="resetAccent()">Default</button>
     </div>
+    <h3 class="sub">Home-screen icon</h3>
+    <div class="row" id="iconShapes" style="gap:14px;align-items:center;flex-wrap:wrap">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:22%;flex:none">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:34%;flex:none">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:50%;flex:none">
+    </div>
+    <p class="hint" id="iconHint">Shown when a phone adds this page to its home screen. Phones cut it to their own shape (as above), so keep what matters in the middle.</p>
+    <div class="form-group" style="margin-top:10px">
+      <input type="file" id="iconFile" accept="image/*" onchange="pickIcon()">
+      <p class="hint">Any square-ish picture; it's cropped to a square. Fill the whole square with a background (transparent parts get the colour below) and keep the subject inside the middle 80%.</p>
+    </div>
+    <div class="status-item"><span>Background</span>
+      <input type="color" id="iconBg" value="#ffffff" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="drawIcon()"></div>
+    <div class="btn-row" style="margin-top:10px">
+      <button class="touch-button" id="iconSave" onclick="saveIcon()" disabled>Save icon</button>
+      <button class="touch-button secondary" onclick="defaultIcon()">Default icon</button>
+    </div>
   </div>
   <div class="card" id="device">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Device</h2>
@@ -1319,6 +1437,45 @@ function pickAccent(){ $('accentHex').value=$('accent').value; previewAccent(); 
 function typeAccent(){
   let v=$('accentHex').value.trim(); if(v&&v[0]!='#') v='#'+v;
   if(/^#[0-9a-f]{6}$/i.test(v)){ $('accent').value=v.toLowerCase(); previewAccent(); }
+}
+let iconImg=null;
+function pickIcon(){
+  const f=$('iconFile').files[0]; if(!f) return;
+  const img=new Image();
+  img.onload=()=>{ iconImg=img; drawIcon(); $('iconSave').disabled=false; };
+  img.onerror=()=>msg('That file isn\'t a picture this browser can read.',false);
+  img.src=URL.createObjectURL(f);
+}
+function iconTo(size,bg){
+  const c=document.createElement('canvas'); c.width=c.height=size;
+  const g=c.getContext('2d');
+  if(bg){ g.fillStyle=$('iconBg').value; g.fillRect(0,0,size,size); }
+  const s=Math.min(iconImg.width,iconImg.height);
+  g.drawImage(iconImg,(iconImg.width-s)/2,(iconImg.height-s)/2,s,s,0,0,size,size);
+  return c;
+}
+function showIcon(url,note){
+  $('iconShapes').querySelectorAll('img').forEach(i=>i.src=url);
+  $('iconHint').textContent=note;
+}
+function drawIcon(){
+  if(!iconImg) return;
+  showIcon(iconTo(192,true).toDataURL(),'New icon (not saved yet), as round, squircle and rounded-square phones would cut it.');
+}
+async function saveIcon(){
+  const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
+  const fd=new FormData();
+  fd.append('icon-192',await blob(iconTo(192,true)),'icon-192.png');
+  fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
+  const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
+  if(!r.ok){ msg(await r.text(),false); return; }
+  msg('Icon saved. Phones pick it up when the page is added to the home screen again.',true);
+  showIcon('/icon-192.png?'+Date.now(),'Saved. Phones cut it to their own shape (as above).'); $('iconSave').disabled=true;
+}
+async function defaultIcon(){
+  const r=await post('/api/settings/icon/default',{});
+  msg(r.ok?'Back to the built-in icon.':r.text,r.ok);
+  showIcon('/icon-192.png?'+Date.now(),'Built-in icon.');
 }
 async function loadAccent(){ try{ const u=await (await fetch('/api/settings/ui')).json(); accentDefault=u.default; $('accent').value=u.accent; $('accentHex').value=u.accent; }catch(e){} }
 async function saveAccent(){

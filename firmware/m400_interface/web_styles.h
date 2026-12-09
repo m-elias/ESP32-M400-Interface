@@ -422,11 +422,17 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
   cursor:pointer; font-size:.95em; margin:0; }
 .auxgrid input { width:22px; height:22px; flex:none; margin:0; }
 .auxgrid label.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 22%, transparent); }
-.mus { border-top:1px solid #2d3848; padding:12px 0; }
-.mus-head { display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; cursor:pointer; }
+.mus { background:#1e2633; border:1px solid #344156; border-radius:10px; margin:10px 0; }
+.mus.open { border-color:#e0a030; box-shadow:inset 0 0 0 1px #e0a030; }   /* editing: amber, as in the DMX Deck */
+.mus.open .mus-edit { color:#f0c27b; }
+.mus-head { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; cursor:pointer; padding:12px 14px; }
+.mus-head:active { background:#263041; border-radius:10px; }
+.mus-edit { margin-left:auto; color:var(--accent-lt); font-weight:600; white-space:nowrap; }
+.mus-edit::after { content:" \203A"; font-size:1.3em; line-height:0; }
+.mus.open .mus-edit::after { content:" \2039"; }
+.mus-ed { padding:0 14px 14px; }
 .mus-head b { font-size:1.1em; }
 .mus-sub { color:#93a0b3; font-size:.9em; flex-basis:100%; }
-.mus-ed { margin-top:10px; }
 .whoami { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .whoami b { font-size:1.15em; margin-right:auto; }
 
@@ -515,6 +521,7 @@ select { padding-right:48px; cursor:pointer;
 .tiles .status-item > span:first-child { font-size:.8em; color:#93a0b3; }
 .tiles .status-item > span:last-child, .tiles .status-item > label { font-size:1em; text-align:left; overflow-wrap:anywhere; }
 .tiles .status-item a.addr { display:block; }
+.tiles .badge { white-space:nowrap; text-align:left; line-height:1.4; }
 .tiles .sig { white-space:normal; flex-wrap:wrap; justify-content:flex-start; }
 .tiles .status-item > *:last-child { margin-left:0; text-align:left; }   /* values sit under their label */
 .stepper { max-width:380px; }                 /* number fields don't need the full card width */
