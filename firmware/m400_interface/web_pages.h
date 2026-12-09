@@ -1060,9 +1060,9 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 .qrow { display:flex; gap:24px; justify-content:center; flex-wrap:wrap; }
 .qbox { flex:0 1 260px; }
 .qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
-.qbox b { display:block; font-size:1.1em; margin-bottom:6px; color:#111; }
+.qbox b { display:block; font-size:1.1em; color:#111; }
 .qstep { font-size:1.15em; font-weight:700; color:#111; margin:18px 0 0 !important; }
-.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
+.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; min-height:1.3em; margin:2px 0 6px; }
 /* Print only the card: no tabs, no status line, and no browser header/footer
    (a zero page margin leaves no room for them; the body supplies the margin). */
 @page { margin:0; }
@@ -1093,8 +1093,8 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
   <div class="qcard">
     <h1 id="cTtl"></h1>
     <div class="qrow">
-      <div class="qbox" id="wBox" style="display:none"><b>1. Join the Wi-Fi</b><img id="wImg" alt=""><span id="wTxt"></span></div>
-      <div class="qbox"><b id="mLbl">1. Open the mix page</b><img id="mImg" alt=""><span id="mTxt"></span></div>
+      <div class="qbox" id="wBox" style="display:none"><b>1. Join the Wi-Fi</b><span id="wTxt"></span><img id="wImg" alt=""></div>
+      <div class="qbox"><b id="mLbl">1. Open the mix page</b><span id="mTxt"></span><img id="mImg" alt=""></div>
     </div>
     <p class="qstep" id="cStep"></p>
     <div>
@@ -1159,9 +1159,10 @@ async function saveCard(){
   let bottom=y;
   boxes.forEach((b,i)=>{
     const x=gap+i*(Q+gap)+(W-(boxes.length*Q+(boxes.length+1)*gap))/2;
-    g.fillStyle='#111'; g.font='bold 38px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y);   // step above its code
-    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y+54,Q,Q);
-    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; bottom=Math.max(bottom,wrapText(g,b.t,x+Q/2,y+54+Q+12,Q,36));
+    g.fillStyle='#111'; g.font='bold 38px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y);   // step, then its detail, above the code
+    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; wrapText(g,b.t,x+Q/2,y+50,Q,36);
+    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y+100,Q,Q);
+    bottom=Math.max(bottom,y+100+Q);
   });
   g.fillStyle='#111'; g.font='bold 40px system-ui,sans-serif'; bottom=wrapText(g,$('cStep').textContent,W/2,bottom+30,W-80,48);
   // trim to what was drawn
