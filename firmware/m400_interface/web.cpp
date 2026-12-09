@@ -393,6 +393,11 @@ static File s_iconFile;
 
 static bool customIcon() { return s_fs && LittleFS.exists("/icon-192.png") && LittleFS.exists("/icon-180.png"); }
 static AsyncWebServerRequest *s_iconReq = nullptr;   // the upload in progress
+// Changes with every new icon. It goes on the icon addresses in the manifest,
+// so a phone adding the page to its home screen fetches the new picture
+// instead of one it kept from before.
+static uint32_t s_iconVer = 1;
+static void bumpIconVer() { s_iconVer++; uiPrefs.putUInt("iconv", s_iconVer); }
 
 static void sendIcon(AsyncWebServerRequest *r, const char *file, const uint8_t *def, size_t len) {
   AsyncWebServerResponse *res = s_fs && customIcon()
@@ -406,11 +411,11 @@ static String manifestJson() {
   if (customIcon())
     return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
                   "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
-                  "{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
+                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
   return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
                 "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
-                "{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
-                "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}");
+                "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
+                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}");
 }
 
 // QR code as SVG. One code at a time (the encoder reports through a callback).
@@ -446,6 +451,7 @@ static String qrSvg(const String &text) {
 
 static void addPhoneRoutes() {
   s_fs = LittleFS.begin(true);
+  { Preferences p; p.begin("ui", true); s_iconVer = p.getUInt("iconv", 1); p.end(); }   // uiPrefs opens later
   if (!s_fs) Serial.println("LittleFS not available: custom icon off");
   server.on("/icon-180.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
   server.on("/icon-192.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-192.png", ICON_192, ICON_192_LEN); });
@@ -470,6 +476,7 @@ static void addPhoneRoutes() {
   });
   server.on("/api/settings/icon/default", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (s_fs) { LittleFS.remove("/icon-192.png"); LittleFS.remove("/icon-180.png"); LittleFS.remove("/icon-512.png"); }
+    bumpIconVer();
     r->send(200, "text/plain", "ok");
   });
   // Upload: two files, icon-192.png and icon-180.png, in one form. The old
@@ -483,7 +490,7 @@ static void addPhoneRoutes() {
         r->send(400, "text/plain", s_iconErr);
       }
       else if (!customIcon()) r->send(400, "text/plain", "Both icon sizes are needed.");
-      else r->send(200, "text/plain", "ok");
+      else { bumpIconVer(); r->send(200, "text/plain", "ok"); }
     },
     [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
       if (r != s_iconReq) {                          // first file of a new upload
