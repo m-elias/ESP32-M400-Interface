@@ -515,6 +515,7 @@ select { padding-right:48px; cursor:pointer;
 .tiles .status-item > span:first-child { font-size:.8em; color:#93a0b3; }
 .tiles .status-item > span:last-child, .tiles .status-item > label { font-size:1em; text-align:left; overflow-wrap:anywhere; }
 .tiles .status-item a.addr { display:block; }
+.tiles .badge { white-space:nowrap; text-align:left; line-height:1.4; }
 .tiles .sig { white-space:normal; flex-wrap:wrap; justify-content:flex-start; }
 .tiles .status-item > *:last-child { margin-left:0; text-align:left; }   /* values sit under their label */
 .stepper { max-width:380px; }                 /* number fields don't need the full card width */
