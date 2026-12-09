@@ -1060,7 +1060,8 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 .qrow { display:flex; gap:24px; justify-content:center; flex-wrap:wrap; }
 .qbox { flex:0 1 260px; }
 .qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
-.qbox b { display:block; font-size:1.1em; margin-top:6px; color:#111; }
+.qbox b { display:block; font-size:1.1em; margin-bottom:6px; color:#111; }
+.qstep { font-size:1.15em; font-weight:700; color:#111; margin:18px 0 0 !important; }
 .qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
 /* Print only the card: no tabs, no status line, and no browser header/footer
    (a zero page margin leaves no room for them; the body supplies the margin). */
@@ -1080,7 +1081,6 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
     <div class="form-group"><label for="addr">The code opens</label><select id="addr" onchange="draw()"></select>
       <p class="hint">The name works on most phones. Pick the number if some Android phones can't open it; then reserve that address for the device in the router so it doesn't change.</p></div>
     <div class="form-group"><label for="ttl">Heading</label><input type="text" id="ttl" maxlength="40" value="Monitor mix" oninput="draw()"></div>
-    <div class="form-group"><label for="sub">Line under it</label><input type="text" id="sub" maxlength="80" value="Scan, pick your name and sign in." oninput="draw()"></div>
     <h3 class="sub">Wi-Fi code (optional)</h3>
     <p class="hint">A second code that joins the phone to the network the musicians use. Leave the name blank for none. Not saved anywhere.</p>
     <div class="form-group"><label for="wssid">Network name</label><input type="text" id="wssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()"></div>
@@ -1092,10 +1092,12 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
   </div>
   <div class="qcard">
     <h1 id="cTtl"></h1>
-    <p id="cSub"></p>
     <div class="qrow">
-      <div class="qbox" id="wBox" style="display:none"><img id="wImg" alt=""><b>1. Join the Wi-Fi</b><span id="wTxt"></span></div>
-      <div class="qbox"><img id="mImg" alt=""><b id="mLbl">Open the mix page</b><span id="mTxt"></span></div>
+      <div class="qbox" id="wBox" style="display:none"><b>1. Join the Wi-Fi</b><img id="wImg" alt=""><span id="wTxt"></span></div>
+      <div class="qbox"><b id="mLbl">1. Open the mix page</b><img id="mImg" alt=""><span id="mTxt"></span></div>
+    </div>
+    <p class="qstep" id="cStep"></p>
+    <div>
     </div>
   </div>
 </div>
@@ -1123,11 +1125,12 @@ function draw(){
   clearTimeout(tm);
   tm=setTimeout(async()=>{
     const url=$('addr').value;
-    $('cTtl').textContent=$('ttl').value; $('cSub').textContent=$('sub').value;
+    $('cTtl').textContent=$('ttl').value;
     $('mTxt').textContent=url;
     const ss=$('wssid').value.trim(), pw=$('wpass').value;
     $('wBox').style.display=ss?'':'none';
-    $('mLbl').textContent=(ss?'2. ':'')+'Open the mix page';
+    $('mLbl').textContent=(ss?'2. ':'1. ')+'Open the mix page';
+    $('cStep').textContent=(ss?'3. ':'2. ')+'Pick your name and sign in.';
     try{
       codes.m=await qrPng(url); $('mImg').src=codes.m.toDataURL('image/png');
       if(ss){
@@ -1149,19 +1152,20 @@ async function saveCard(){
   if(!codes.m) return;
   const boxes=[codes.w?{c:codes.w,l:'1. Join the Wi-Fi',t:$('wTxt').textContent}:null,{c:codes.m,l:$('mLbl').textContent,t:$('mTxt').textContent}].filter(Boolean);
   const Q=520, gap=60, W=Math.max(800,boxes.length*Q+(boxes.length+1)*gap), c=document.createElement('canvas');
-  c.width=W; c.height=Q+420;
+  c.width=W; c.height=Q+520;
   const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
   g.fillStyle='#111'; g.textAlign='center'; g.textBaseline='top';
-  g.font='bold 64px system-ui,sans-serif'; let y=wrapText(g,$('ttl').value,W/2,50,W-80,74);
-  g.fillStyle='#333'; g.font='38px system-ui,sans-serif'; y=wrapText(g,$('sub').value,W/2,y+8,W-80,48)+24;
+  g.font='bold 64px system-ui,sans-serif'; let y=wrapText(g,$('ttl').value,W/2,50,W-80,74)+30;
+  let bottom=y;
   boxes.forEach((b,i)=>{
     const x=gap+i*(Q+gap)+(W-(boxes.length*Q+(boxes.length+1)*gap))/2;
-    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y,Q,Q);
-    g.fillStyle='#111'; g.font='bold 36px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y+Q+14);
-    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; wrapText(g,b.t,x+Q/2,y+Q+60,Q,36);
+    g.fillStyle='#111'; g.font='bold 38px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y);   // step above its code
+    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y+54,Q,Q);
+    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; bottom=Math.max(bottom,wrapText(g,b.t,x+Q/2,y+54+Q+12,Q,36));
   });
+  g.fillStyle='#111'; g.font='bold 40px system-ui,sans-serif'; bottom=wrapText(g,$('cStep').textContent,W/2,bottom+30,W-80,48);
   // trim to what was drawn
-  const out=document.createElement('canvas'); out.width=W; out.height=y+Q+150;
+  const out=document.createElement('canvas'); out.width=W; out.height=bottom+50;
   out.getContext('2d').drawImage(c,0,0);
   const a=document.createElement('a'); a.download='sign-in-card.png'; a.href=out.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
 }
