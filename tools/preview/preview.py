@@ -75,7 +75,7 @@ API = {
                           "built": "Dec 8 2026 18:00:00", "state": "valid"}},
     "/api/scan": {"networks": [{"ssid": "example-wifi", "rssi": -59, "ch": 11, "aps": 2, "open": False}]},
 }
-PAGES = {"mix": "/", "diag": "/diag", "settings": "/settings", "network": "/network", "firmware": "/firmware",
+PAGES = {"mix": "/", "diag": "/diag", "settings": "/settings", "network": "/network", "firmware": "/update",
          "users": "/users", "login": "/login", "setup": "/setup", "card": "/card"}
 FILES = {**{v: k + ".html" for k, v in PAGES.items()},
          "/touch.css": "touch.css", "/strips.js": "strips.js", "/restore.js": "restore.js", "/nav.js": "nav.js"}

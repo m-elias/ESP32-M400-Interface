@@ -141,7 +141,7 @@ static Need needFor(const String &url) {
     return Need::Admin;
   }
   if (url == "/" || url == "/ws") return Need::User;
-  if (url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" || url == "/settings" ||
+  if (url == "/diag" || url == "/network" || url == "/update" || url == "/firmware" || url == "/users" || url == "/settings" ||
       url == "/card") return Need::Admin;
   return Need::Public;   // /login, /setup, /touch.css, scripts, captive-portal probes
 }
@@ -734,7 +734,8 @@ static void addUserRoutes() {
 }
 
 static void addFirmwareRoutes() {
-  server.on("/firmware", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", FIRMWARE_PAGE, false); });
+  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", FIRMWARE_PAGE, false); });
+  server.on("/firmware", HTTP_GET, [](AsyncWebServerRequest *r) { r->redirect("/update"); });   // old address
   server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
   server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e = ota::rollBackNow();

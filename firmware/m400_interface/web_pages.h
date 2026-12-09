@@ -692,7 +692,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
 // ESP32-M400-Interface tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
-              ['/network','Network','Net'],['/firmware','Update','Update'],['/users','Users','Users']];
+              ['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']];
   const here=location.pathname;
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
