@@ -915,11 +915,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <p>No mixes are set up for you yet. Ask the sound desk to tick the one your in-ear pack uses.</p>
   </div>
   <div id="faderArea">
-  <div class="card" id="savedCard" style="display:none">
-    <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
-      <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
-    <p class="hint" id="savedInfo"></p>
-  </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
     <div class="master-card master-in"><div id="master"></div></div>
@@ -929,6 +924,11 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
       <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
     </div>
     <p class="hint" id="howTo" style="text-align:center"></p>
+  </div>
+  <div class="card" id="savedCard" style="display:none">
+    <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
+      <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
+    <p class="hint" id="savedInfo"></p>
   </div>
   </div>
   </div>
