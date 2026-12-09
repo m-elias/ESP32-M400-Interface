@@ -799,11 +799,14 @@ function Strips(box,bar,onChange,opt){
   let held=-1, layout='auto';
   try{ layout=localStorage.getItem('faderLayout')||'auto'; }catch(e){}
   function apply(){
-    const w=box.clientWidth, fit16=w>=16*50+15*4, fit8=w>=8*44+7*4;
-    const cols=!opt.rows&&(layout=='cols'||(layout=='auto'&&fit8));
-    box.className='strips '+(cols?'cols'+(fit16&&N>8?' c16':''):'rows')+(opt.cls?' '+opt.cls:'');
+    // Columns per row follow the M-400's 24-fader layers: 24 on wide screens, 12 on
+    // desktops and tablets, 8 on phones (so 1x24, 2x12 or 3x8).
+    const w=box.clientWidth, fits=n=>w>=n*44+(n-1)*4;
+    const cols=!opt.rows&&(layout=='cols'||(layout=='auto'&&fits(8)));
+    const n=N>12&&fits(24)?24:N>8&&w>=12*50+11*4?12:8;
+    box.className='strips '+(cols?'cols c'+n:'rows')+(opt.cls?' '+opt.cls:'');
     let k=40, g=52;
-    if(cols){ const n=fit16&&N>8?16:8, pitch=(w-(n-1)*4)/n; k=Math.max(22,Math.min(40,pitch-8)); g=Math.min(1.5*k,pitch); }
+    if(cols){ const pitch=(w-(n-1)*4)/n; k=Math.max(22,Math.min(40,pitch-8)); g=Math.min(1.5*k,pitch); }
     else { k=w<500?32:40; g=k+4; }
     box.style.setProperty('--k',k+'px'); box.style.setProperty('--g',g+'px');
     if(bar) bar.querySelectorAll('button').forEach(b=>b.className=b.dataset.l==layout?'on':'');
@@ -886,7 +889,7 @@ function Live(onMessage,onOpen){
 // The admin's Mix page (any aux) and a musician's page (their auxes, Save /
 // Recall, their password). Which one depends on who's signed in.
 const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
-<body><div class="container">
+<body><div class="container mixwide">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
   <div class="card" id="pwCard" style="display:none">

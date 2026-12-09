@@ -387,13 +387,15 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.rows .fader::before { left:0; right:0; top:calc(50% - 4px); height:8px; }
 .strips.rows .fader .fill { left:0; top:calc(50% - 4px); height:8px; width:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.rows .fader .knob { top:2px; left:calc((100% - var(--k)) * var(--f)); }
-.strips.cols { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:14px 4px; }  /* 2 rows of 8 */
-.strips.cols.c16 { grid-template-columns:repeat(16, minmax(0, 1fr)); }                       /* 1 row of 16 */
+.strips.cols { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:14px 4px; }  /* rows of 8 */
+.strips.cols.c12 { grid-template-columns:repeat(12, minmax(0, 1fr)); }                       /* 2 rows of 12 */
+.strips.cols.c24 { grid-template-columns:repeat(24, minmax(0, 1fr)); }                       /* 1 row of 24 */
+@media (min-width:1200px) { .container.mixwide { max-width:1440px; } }        /* room for 1x24 on the Mix page */
 .strips.cols .strip { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:.85em; min-width:0; }
 .strips.cols .strip .lbl { width:100%; text-align:center; font-size:clamp(.7em, calc(var(--k) / 3.2), 1em); }
 .strips.cols .strip .lbl .nm { height:2.3em; }                             /* same height so faders line up */
 .strips.cols .fader { width:calc(var(--k) + 4px); height:clamp(140px, 30vh, 220px); }
-.strips.cols.c16 .fader { height:220px; }
+.strips.cols.c12 .fader, .strips.cols.c24 .fader { height:220px; }
 .strips.cols .fader::before { top:0; bottom:0; left:calc(50% - 4px); width:8px; }
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
