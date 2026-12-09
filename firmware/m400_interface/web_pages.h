@@ -957,6 +957,7 @@ const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:tru
 master.build([{num:'',name:'Mix level'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
+function canMix(){ return !me||!me.mustChange; }
 function fillAux(){
   const l=auxList();
   $('aux').innerHTML=l.map(a=>`<option value="${a}">${auxLabel(a)}</option>`).join('');
@@ -969,7 +970,7 @@ function pick(a){
   aux=a; try{ localStorage.setItem('mixAux',a); }catch(e){}
   for(let i=0;i<strips.count();i++) strips.set(i,null);
   master.set(0,null);
-  live.send('w:'+aux);
+  if(canMix()) live.send('w:'+aux);
   $('ftitle').textContent=auxLabel(aux);
 }
 function onNames(m){
@@ -1041,7 +1042,10 @@ async function loadMe(){
     me=m.role=='user'?m.user:null;
     drawMe(); fillAux();
     if(link) onLink(link);
-    if(!ready){ ready=true; if(auxList().includes(aux)) live.send('w:'+aux); }
+    ready=true;
+    // (Re)open the mix: also after a first-time password change, when the
+    // device starts allowing this musician's auxes.
+    if(canMix()&&auxList().includes(aux)) live.send('w:'+aux);
   }catch(e){}
 }
 const live=Live(m=>{
@@ -1049,7 +1053,7 @@ const live=Live(m=>{
   else if(m.t=='me') loadMe();
   else if(m.t=='err') msg(m.msg,false);
   else if(m.t=='full') msg('Too many phones have this page open right now. It keeps trying; closing it on a phone you\'re not using helps.',false);
-},()=>{ if(ready&&auxList().includes(aux)) live.send('w:'+aux); });
+},()=>{ if(ready&&canMix()&&auxList().includes(aux)) live.send('w:'+aux); });
 loadMe();
 </script></body></html>)rawliteral";
 
