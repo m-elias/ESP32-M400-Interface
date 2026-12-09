@@ -416,6 +416,19 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .status-item span:last-child { text-align:right; margin-left:auto; }
 .status a, .card a.addr { color:inherit; font-weight:600; text-decoration:underline; }
 .card a.addr { color:var(--accent-lt); display:block; }
+/* Musicians: aux ticks, list on the Users page, the name bar on a musician's page */
+.auxgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:6px; margin:8px 0; }
+.auxgrid label { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid #3a4658; border-radius:8px;
+  cursor:pointer; font-size:.95em; margin:0; }
+.auxgrid input { width:22px; height:22px; flex:none; margin:0; }
+.auxgrid label.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 22%, transparent); }
+.mus { border-top:1px solid #2d3848; padding:12px 0; }
+.mus-head { display:flex; align-items:center; gap:8px 10px; flex-wrap:wrap; cursor:pointer; }
+.mus-head b { font-size:1.1em; }
+.mus-sub { color:#93a0b3; font-size:.9em; flex-basis:100%; }
+.mus-ed { margin-top:10px; }
+.whoami { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.whoami b { font-size:1.15em; margin-right:auto; }
 
 /* ---- Dark theme: easier on the eyes in a dim booth ---------- */
 /* Accent colour: set by the admin (Settings > Appearance), served as /theme.css */

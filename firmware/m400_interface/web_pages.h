@@ -266,12 +266,12 @@ const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Firmware / Backup - " APP_NAME) 
   </div>
   <div class="card" id="backup">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Backup &amp; restore</h2>
-    <p class="hint">One file with the mixer link, channel list and appearance settings. Keep it somewhere safe; restoring it brings them back, on this device or a replacement.</p>
+    <p class="hint">One file with the mixer link, channel list, appearance and the musicians (their mixes and saved mixes). Keep it somewhere safe; restoring it brings them back, on this device or a replacement.</p>
     <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0">
-      <span>Include Wi-Fi, device name and the admin password</span>
+      <span>Include Wi-Fi, device name and passwords</span>
       <input type="checkbox" id="bkSecrets" style="width:28px;height:28px;flex:none">
     </label>
-    <p class="hint">Passwords are stored scrambled (never readable), but the Wi-Fi password is in plain text: treat that file like a password.</p>
+    <p class="hint">Admin and musician passwords are stored scrambled (never readable), but the Wi-Fi password is in plain text: treat that file like a password. Without this, restored musicians' passwords go back to their names.</p>
     <div class="btn-row" style="margin-top:10px">
       <button class="touch-button" onclick="downloadBackup()">Download</button>
       <button class="touch-button secondary" onclick="$('rsFile').click()">Restore…</button>
@@ -439,10 +439,14 @@ const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawliteral(
   <div id="msg" class="status"></div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Sign in</h2>
+    <div class="form-group" id="whoG" style="display:none">
+      <label for="who">Who are you?</label>
+      <select id="who" onchange="hint()"></select>
+    </div>
     <div class="form-group">
       <label for="pw">Password</label>
       <input type="password" id="pw" maxlength="64" autocomplete="current-password">
-      <p class="hint">Admin password.</p>
+      <p class="hint" id="pwHint">Admin password.</p>
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
   </div>
@@ -451,21 +455,51 @@ const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawliteral(
 const $=id=>document.getElementById(id);
 const q=new URLSearchParams(location.search);
 const next=(q.get('next')||'/').startsWith('/')?(q.get('next')||'/'):'/';
+const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
+function who(){ return $('whoG').style.display=='none'?'admin':$('who').value; }
+function hint(){
+  $('pwHint').textContent=who()=='admin'?'Admin password.':'Forgot your password? Ask the sound desk to reset it.';
+}
+async function names(){
+  try{
+    const n=await (await fetch('/api/login/names')).json();
+    if(!n.length) return;
+    let last=''; try{ last=localStorage.getItem('signinName')||''; }catch(e){}
+    $('who').innerHTML='<option value="" disabled>Pick your name</option>'+n.map(x=>`<option>${esc(x)}</option>`).join('')+'<option value="admin">Admin (sound desk)</option>';
+    $('who').value=[...n,'admin'].includes(last)?last:'';
+    $('whoG').style.display='';
+    hint();
+  }catch(e){}
+}
 async function login(){
+  const name=who();
+  if(!name){ msg('Pick your name first.',false); return; }
   $('go').disabled=true;
-  const r=await fetch('/api/login',{method:'POST',body:new URLSearchParams({pw:$('pw').value})});
+  const r=await fetch('/api/login',{method:'POST',body:new URLSearchParams({name:name=='admin'?'':name,pw:$('pw').value})});
   $('go').disabled=false;
   if(!r.ok){msg(await r.text(),false);$('pw').select();return;}
-  location.href=next;
+  try{ localStorage.setItem('signinName',name); }catch(e){}
+  location.href=r.headers.get('X-Role')=='user'?'/':next;
 }
-$('pw').focus();
+names().then(()=>$('pw').focus());
 </script></body></html>)rawliteral";
 
 
 const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
+  <div class="card" id="musCard">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Musicians <span class="hint" id="musCount"></span></h2>
+    <p class="hint">Each musician signs in with their name and sees only the mixes ticked for them. A new musician's password is their name; they choose their own the first time they sign in. Tap a name to change it.</p>
+    <div id="musList"></div>
+    <h3 class="sub">Add a musician</h3>
+    <div class="form-group"><label for="addName">Name (as it shows on the sign-in list)</label>
+      <input type="text" id="addName" maxlength="16" autocapitalize="words" autocorrect="off" spellcheck="false"></div>
+    <label>Mixes they may use</label>
+    <div class="auxgrid" id="addAux"></div>
+    <button class="touch-button" onclick="addMus()">Add musician</button>
+  </div>
 
   <div class="card-cols">
   <div class="col">
@@ -491,10 +525,6 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
       <input type="password" id="nw2" maxlength="64" autocomplete="new-password"></div>
     <button class="touch-button" onclick="setAdmin()">Change admin password</button>
   </div>
-  </div>
-  <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Musicians</h2>
-    <p class="hint">Musician sign-ins (each with their own page and the auxes you allow them) come in the next stage.</p>
   </div>
   <div class="info"><p id="recov">Forgot the admin password? Re-flash the device and restore a backup.</p></div>
 </div>
@@ -522,6 +552,74 @@ async function setAdmin(){
   if(r.ok){$('cur').value='';$('nw').value='';$('nw2').value='';}
 }
 load(); setInterval(load,5000);
+
+// ---- musicians ----
+const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
+let auxNames=[], mus=[], open=-1;
+function auxLabel(a){ const n=auxNames[a-1]; return 'AUX '+a+(n?' · '+n:''); }
+function auxTicks(box,sel){
+  box.innerHTML=Array.from({length:16},(_,k)=>{const a=k+1,on=sel.includes(a);
+    return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;}).join('');
+}
+const ticked=box=>[...box.querySelectorAll('input:checked')].map(i=>i.value).join(',');
+function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function drawMus(){
+  $('musCount').textContent=mus.length?'('+mus.length+')':'';
+  if(!mus.length){ $('musList').innerHTML='<p class="hint">No musicians yet.</p>'; return; }
+  $('musList').innerHTML=mus.map(u=>{
+    const badges=(u.on?'':'<span class="badge">Off</span>')+(u.must?'<span class="badge warn">New password needed</span>':'');
+    const sub=(u.aux.length?u.aux.map(auxLabel).join(', '):'No mixes ticked')+
+      (u.mix?' · saved mix from AUX '+u.mix.aux+(u.mix.at?' ('+when(u.mix.at)+')':''):'');
+    return `<div class="mus"><div class="mus-head" onclick="edit(${u.id})"><b>${esc(u.name)}</b>${badges}<span class="mus-sub">${esc(sub)}</span></div>`+
+      (open===u.id?`<div class="mus-ed">
+        <div class="form-group"><label>Name</label><input type="text" id="edName" maxlength="16" value="${esc(u.name)}" autocorrect="off" spellcheck="false"></div>
+        <label class="row" style="justify-content:space-between;cursor:pointer;margin:6px 0"><span>Can sign in</span>
+          <input type="checkbox" id="edOn" style="width:28px;height:28px;flex:none"${u.on?' checked':''}></label>
+        <label>Mixes they may use</label><div class="auxgrid" id="edAux"></div>
+        <div class="btn-row"><button class="touch-button" onclick="saveMus(${u.id})">Save changes</button>
+          <button class="touch-button secondary" onclick="resetMus(${u.id})">Reset password</button></div>
+        <div class="btn-row" style="margin-top:10px"><button class="touch-button secondary" onclick="signOutMus(${u.id})">Sign out their phones</button>
+          <button class="touch-button danger" onclick="delMus(${u.id})">Delete</button></div>
+      </div>`:'')+'</div>';
+  }).join('');
+  const u=mus.find(x=>x.id===open); if(u) auxTicks($('edAux'),u.aux);
+}
+async function loadMus(){
+  try{
+    const [l,n]=await Promise.all([fetch('/api/users').then(r=>r.json()),fetch('/api/mixer/names').then(r=>r.json())]);
+    mus=l.users; auxNames=n.aux||[];
+    if(open>=0&&!mus.find(x=>x.id===open)) open=-1;
+    drawMus();
+    if(!$('addAux').children.length) auxTicks($('addAux'),[]);
+  }catch(e){}
+}
+function edit(id){ open=open===id?-1:id; drawMus(); }
+async function addMus(){
+  const name=$('addName').value.trim();
+  if(!name){ msg('Type a name first.',false); return; }
+  const r=await post('/api/users/add',{name,aux:ticked($('addAux'))});
+  if(!r.ok){ msg(r.text,false); return; }
+  msg(name+' added. Their first password is their name: "'+name+'".',true);
+  $('addName').value=''; auxTicks($('addAux'),[]); loadMus();
+}
+async function saveMus(id){
+  const r=await post('/api/users/update',{id,name:$('edName').value,on:$('edOn').checked?'1':'0',aux:ticked($('edAux'))});
+  msg(r.ok?'Saved.':r.text,r.ok); if(r.ok){ open=-1; loadMus(); }
+}
+async function resetMus(id){
+  const u=mus.find(x=>x.id===id);
+  if(!confirm('Reset '+u.name+'\'s password to their name ("'+u.name+'")? Their phones are signed out and they pick a new one at the next sign-in.')) return;
+  const r=await post('/api/users/reset',{id}); msg(r.ok?u.name+'\'s password is now "'+u.name+'".':r.text,r.ok); loadMus();
+}
+async function signOutMus(id){
+  const r=await post('/api/users/signout',{id}); msg(r.ok?'Signed out.':r.text,r.ok);
+}
+async function delMus(id){
+  const u=mus.find(x=>x.id===id);
+  if(!confirm('Delete '+u.name+' and their saved mix?')) return;
+  const r=await post('/api/users/delete',{id}); msg(r.ok?u.name+' deleted.':r.text,r.ok); open=-1; loadMus();
+}
+loadMus();
 </script></body></html>)rawliteral";
 
 
@@ -542,7 +640,8 @@ async function restoreBackup(f,ui){
     pw=ui.setupPw();
     if(pw===null){ msg('This backup has no admin password in it. Fill in a new admin password above, then press Restore again.',false); return false; }
   }
-  const what='the mixer link and channel settings'+(b.secrets?', plus Wi-Fi ('+(b.secrets.ssid||'none')+'), the device name ('+b.host+') and the admin password':'');
+  const nu=(b.users||[]).length;
+  const what='the mixer link and channel settings'+(b.users?', '+nu+' musician'+(nu==1?'':'s')+(b.secrets?'':' (their passwords go back to their names)'):'')+(b.secrets?', plus Wi-Fi ('+(b.secrets.ssid||'none')+'), the device name ('+b.host+') and the admin password':'');
   if(!confirm('Restore '+what+' from '+f.name+'?'+(ui.firstRun?'':' This replaces what is on the device now.'))) return false;
   try{
     if(ui.firstRun){
@@ -557,6 +656,15 @@ async function restoreBackup(f,ui){
       simLatency:m.simLatency,simDrop:m.simDrop,simBusy:m.simBusy,simActivity:m.simActivity});
     if(!r.ok) throw r.text;
     r=await post('/api/settings/ui',{accent:b.accent||''}); if(!r.ok) throw r.text;
+    if(b.users){
+      note('Restoring musicians…');
+      r=await post('/api/users/clear',{}); if(!r.ok) throw r.text;
+      for(const u of b.users){
+        const mx=u.mix?[u.mix.at||0,u.mix.aux,u.mix.m,u.mix.s.map(x=>x[0]+':'+x[1]).join(',')].join(';'):'';
+        r=await post('/api/users/import',{name:u.name,on:u.on?'1':'0',aux:u.aux.join(','),must:u.must?'1':'0',hash:u.hash||'',mix:mx});
+        if(!r.ok) throw r.text;
+      }
+    }
     if(b.secrets){
       r=await post('/api/restore/secrets',{admin:b.secrets.admin,host:b.host,ssid:b.secrets.ssid,pass:b.secrets.pass});
       if(!r.ok) throw r.text;
@@ -746,9 +854,31 @@ function Live(onMessage,onOpen){
 }
 )rawliteral";
 
+// The admin's Mix page (any aux) and a musician's page (their auxes, Save /
+// Recall, their password). Which one depends on who's signed in.
 const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
+  <div id="msg" class="status"></div>
+  <div class="card" id="meCard" style="display:none">
+    <div class="whoami"><b id="meName"></b>
+      <button class="touch-button secondary" id="pwBtn" style="flex:none;min-height:44px;padding:8px 14px" onclick="showPw(true)">Password</button>
+      <button class="touch-button secondary" style="flex:none;min-height:44px;padding:8px 14px" onclick="navSignOut()">Sign out</button></div>
+  </div>
+  <div class="card" id="pwCard" style="display:none">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1" id="pwTitle">Change your password</h2>
+    <p class="hint" id="pwWhy"></p>
+    <div class="form-group" id="curG"><label for="cur">Current password</label>
+      <input type="password" id="cur" maxlength="32" autocomplete="current-password"></div>
+    <div class="form-group"><label for="nw">New password</label>
+      <input type="password" id="nw" maxlength="32" autocomplete="new-password"></div>
+    <div class="form-group"><label for="nw2">Type it again</label>
+      <input type="password" id="nw2" maxlength="32" autocomplete="new-password"></div>
+    <p class="hint">At least 4 letters or numbers, and not your name.</p>
+    <div class="btn-row"><button class="touch-button" onclick="setPw()">Save password</button>
+      <button class="touch-button secondary" id="pwCancel" onclick="showPw(false)">Cancel</button></div>
+  </div>
+  <div id="mixArea">
   <div class="card">
     <div class="mixbar">
       <div class="form-group" style="margin:0;flex:1 1 220px">
@@ -759,6 +889,15 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
     </div>
     <p class="hint" id="scene"></p>
   </div>
+  <div class="card" id="noAux" style="display:none">
+    <p>No mixes are set up for you yet. Ask the sound desk to tick the one your in-ear pack uses.</p>
+  </div>
+  <div id="faderArea">
+  <div class="card" id="savedCard" style="display:none">
+    <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
+      <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
+    <p class="hint" id="savedInfo"></p>
+  </div>
   <div class="card master-card">
     <div id="master"></div>
   </div>
@@ -767,11 +906,16 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
     <div id="faders"></div>
     <p class="hint">Grab a round handle and slide it. Move your finger away from the fader while sliding for finer control. Tap a level to type one.</p>
   </div>
+  </div>
+  </div>
 </div>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
 const $=id=>document.getElementById(id);
-let names=null, shown=[], aux=0, link=null;
+function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);
+  clearTimeout(msg.t); if(ok) msg.t=setTimeout(()=>m.style.display='none',4000);}
+async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
+let names=null, shown=[], aux=0, link=null, me=null, ready=false;   // me: the musician (null = admin)
 try{ aux=+localStorage.getItem('mixAux')||1; }catch(e){ aux=1; }
 const pend={};                                          // fader moves waiting to go out
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
@@ -779,8 +923,13 @@ const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+'
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
 master.build([{num:'',name:'Mix level'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
+function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
 function fillAux(){
-  $('aux').innerHTML=Array.from({length:16},(_,k)=>`<option value="${k+1}">${auxLabel(k+1)}</option>`).join('');
+  const l=auxList();
+  $('aux').innerHTML=l.map(a=>`<option value="${a}">${auxLabel(a)}</option>`).join('');
+  $('noAux').style.display=l.length?'none':'';
+  $('faderArea').style.display=l.length?'':'none';
+  if(l.length&&!l.includes(aux)) pick(l[0]);
   $('aux').value=aux;
 }
 function pick(a){
@@ -794,7 +943,7 @@ function onNames(m){
   const rebuild=!names||names.shown.join()!==m.shown.join()||names.in.join()!==m.in.join();
   names=m; shown=m.shown;
   if(rebuild) strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch})));
-  fillAux(); $('ftitle').textContent=auxLabel(aux);
+  if(ready) fillAux(); $('ftitle').textContent=auxLabel(aux);
   $('scene').textContent=m.scene>=0?'Scene '+String(m.scene).padStart(3,'0')+(m.sceneName?' · '+m.sceneName:''):'';
 }
 function onAux(m){
@@ -807,13 +956,68 @@ function onLink(m){
   const b=$('banner');
   let t='', cls='';
   if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'; cls='error'; }
-  else if(m.sim){ t='Simulated mixer: changes go nowhere (Settings > Mixer link).'; cls='warn-box'; }
-  b.textContent=t||' '; b.className='status '+(t?cls:'ghost');
+  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere (Settings > Mixer link).'; cls='warn-box'; }
+  b.textContent=t||' '; b.className='status '+(t?cls:'ghost');
+}
+// ---- the musician's own bits ----
+function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function drawMe(){
+  $('meCard').style.display=me?'':'none';
+  $('savedCard').style.display=me?'':'none';
+  if(!me) return;
+  $('meName').textContent=me.name;
+  const s=me.saved;
+  $('savedInfo').textContent=s?'Saved from '+auxLabel(s.aux)+(s.at?', '+when(s.at):'')+'. Recall puts it on the mix shown above.':
+    'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
+  $('recallBtn').disabled=!s;
+  if(me.mustChange) showPw(true,true);
+}
+function showPw(on,forced){
+  $('pwCard').style.display=on?'':'none';
+  $('mixArea').style.display=on&&forced?'none':'';
+  $('curG').style.display=forced?'none':'';
+  $('pwCancel').style.display=forced?'none':'';
+  $('pwBtn').style.display=on&&forced?'none':'';
+  $('pwTitle').textContent=forced?'Choose your own password':'Change your password';
+  $('pwWhy').textContent=forced?'Welcome, '+me.name+'! Pick a password only you know before you start.':'';
+  ['cur','nw','nw2'].forEach(i=>$(i).value='');
+  if(on) setTimeout(()=>$(forced?'nw':'cur').focus(),50);
+}
+async function setPw(){
+  const next=$('nw').value;
+  if(next!==$('nw2').value){ msg('The two new passwords don\'t match.',false); return; }
+  const r=await post('/api/me/password',{current:$('cur').value,next});
+  if(!r.ok){ msg(r.text,false); return; }
+  msg('Password saved.',true);
+  showPw(false); await loadMe();
+}
+async function saveMix(){
+  if(me.saved&&!confirm('Replace your saved mix with what '+auxLabel(aux)+' has now?')) return;
+  const r=await post('/api/me/save',{aux});
+  if(!r.ok){ msg(r.text,false); return; }
+  me=JSON.parse(r.text); drawMe(); msg('Mix saved.',true);
+}
+async function recallMix(){
+  if(!confirm('Put your saved mix on '+auxLabel(aux)+'? This replaces its current levels.')) return;
+  const r=await post('/api/me/recall',{aux});
+  msg(r.ok?'Your saved mix is on '+auxLabel(aux)+'.':r.text,r.ok);
+}
+async function loadMe(){
+  try{
+    const m=await (await fetch('/api/me')).json();
+    me=m.role=='user'?m.user:null;
+    drawMe(); fillAux();
+    if(link) onLink(link);
+    if(!ready){ ready=true; if(auxList().includes(aux)) live.send('w:'+aux); }
+  }catch(e){}
 }
 const live=Live(m=>{
   if(m.t=='names') onNames(m); else if(m.t=='aux') onAux(m); else if(m.t=='link') onLink(m);
-},()=>live.send('w:'+aux));
-fillAux(); $('ftitle').textContent=auxLabel(aux);
+  else if(m.t=='me') loadMe();
+  else if(m.t=='err') msg(m.msg,false);
+  else if(m.t=='full') msg('Too many phones have this page open right now. It keeps trying; closing it on a phone you\'re not using helps.',false);
+},()=>{ if(ready&&auxList().includes(aux)) live.send('w:'+aux); });
+loadMe();
 </script></body></html>)rawliteral";
 
 const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliteral(
@@ -867,10 +1071,10 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Tests</h2>
     <div class="form-group"><label for="pingN">Round-trip test: VRQ commands to send</label>
       <div class="row"><input type="number" id="pingN" min="1" max="1000" value="50" inputmode="numeric">
-      <button class="touch-button" style="min-height:52px;padding:10px 18px" onclick="ping()">Start</button></div></div>
+      <button class="touch-button" style="min-height:52px;padding:10px 18px" onclick="ping()">Start round-trip test</button></div></div>
     <div class="form-group"><label for="swAux">Read one whole mix (every shown channel + its level)</label>
       <div class="row"><select id="swAux"></select>
-      <button class="touch-button" style="min-height:52px;padding:10px 18px" onclick="sweep()">Start</button></div></div>
+      <button class="touch-button" style="min-height:52px;padding:10px 18px" onclick="sweep()">Start whole-mix read</button></div></div>
     <div class="tiles">
       <div class="status-item"><span>Round-trip test</span><span id="tPing">—</span></div>
       <div class="status-item"><span>Whole-mix read</span><span id="tSweep">—</span></div>

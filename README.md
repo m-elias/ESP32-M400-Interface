@@ -44,7 +44,27 @@ USB-to-serial adapter (the LilyGO downloader board plugs onto the 6-pin
 download header: RX, TX, IO0, EN, GND, 3V3). After that, update from the
 web page's **Firmware** tab with the `-ota.bin` file.
 
-## Web pages (stage 1)
+## Web pages
+
+### Musicians
+
+Each musician picks their name on the sign-in page. A new (or reset) musician's password
+is their name; the first sign-in asks them to choose their own (4+ letters or
+numbers, not their name). The sign-in page doesn't say this, so tell them
+when you add or reset them. Their page has:
+
+- a **Mix** list with only the auxes the admin ticked for them (named as on
+  the M-400, e.g. `IEM1 L`), the mix level and the channel faders;
+- **Save my mix** / **Recall my mix**: one saved mix each, which can be put
+  back on any of their auxes (handy when they get a different pack);
+- **Password** and **Sign out**.
+
+Saved mixes are never put back automatically (not after a scene recall
+either): the musician presses Recall. About 12 phones can have the page open
+at once (a limit of the ESP32's network stack); phones let go when their
+screen locks.
+
+### Admin
 
 Sign in as admin (set on first start). Tabs:
 
@@ -58,8 +78,10 @@ Sign in as admin (set on first start). Tabs:
   and busy replies, someone moving faders at the console), accent colour,
   factory reset.
 - **Network**: Ethernet status, Wi-Fi fallback, device name.
-- **Firmware**: update, switch back, backup / restore.
-- **Users**: admin password, sign-outs. Musician sign-ins come next.
+- **Firmware**: update, switch back, backup / restore (including the
+  musicians and their saved mixes).
+- **Users**: musicians (add, rename, turn off, tick their auxes, reset
+  password, sign out, delete; up to 24), admin password, sign-outs.
 
 The built-in simulated M-400 answers like the real one, so everything can be
 tried on the bench without the mixer.

@@ -20,4 +20,5 @@ class Preferences {
   void putUChar(const char *k, uint8_t v) { put(k, v); }
   size_t getBytes(const char *k, void *buf, size_t len) { auto i = m.find(k); if (i == m.end()) return 0; size_t n = std::min(len, i->second.size()); memcpy(buf, i->second.data(), n); return n; }
   void putBytes(const char *k, const void *b, size_t n) { m[k] = std::string((const char *)b, n); }
+  bool remove(const char *k) { return m.erase(k) > 0; }
 };
