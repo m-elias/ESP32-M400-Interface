@@ -58,7 +58,7 @@ static uint32_t s_quietUntil = 0;
 static bool     s_xoff = false;
 static uint32_t s_xoffAt = 0;
 static constexpr uint32_t XOFF_MAX_MS = 2000;      // a stray 0x13 must not stop the link for good
-static uint32_t s_lastSend = 0, s_lastPoll = 0, s_lastSceneCheck = 0;
+static uint32_t s_lastSend = 0, s_lastPoll = 0, s_lastSceneCheck = 0, s_lastVerCheck = 0;
 
 // Polling: which aux and which of its items (shown inputs, then the master) is next
 static int s_pollAuxIdx = 0, s_pollItem = 0;
@@ -170,6 +170,7 @@ static void resetLink() {               // after a mode / speed change; call wit
   s_st.timeoutsInRow = 0; s_st.lastOkMs = 0;
   s_scene = -2; s_mixerVersion = "";
   s_namesDue = ~0ULL;                   // read every name again
+  s_lastSceneCheck = s_lastVerCheck = millis() - SCENE_CHECK_MS - 1;   // version and scene right after the names
   sim::reset();
 }
 
@@ -324,8 +325,8 @@ static bool nextCommand(Cmd &c, uint32_t now) {
     else snprintf(c.body, sizeof(c.body), "CNQ:AX%d", b - IN + 1);
     c.src = SrcNames; return true;
   }
-  if (s_mixerVersion.isEmpty() && now - s_lastSceneCheck > SCENE_CHECK_MS) {
-    s_lastSceneCheck = now; strcpy(c.body, "VRQ"); c.src = SrcKeep; return true;
+  if (s_mixerVersion.isEmpty() && now - s_lastVerCheck > SCENE_CHECK_MS) {
+    s_lastVerCheck = now; strcpy(c.body, "VRQ"); c.src = SrcKeep; return true;
   }
   if (now - s_lastSceneCheck > SCENE_CHECK_MS) {
     s_lastSceneCheck = now; strcpy(c.body, "SCQ"); c.src = SrcScene; return true;

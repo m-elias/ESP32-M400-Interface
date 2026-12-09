@@ -4,6 +4,7 @@
 #include "app_config.h"
 #include "settings.h"
 #include "board.h"
+#include "users.h"
 #include <ESPAsyncWebServer.h>
 #include <Preferences.h>
 #include <SHA2Builder.h>
@@ -16,7 +17,7 @@
 namespace auth {
 
 static constexpr const char *COOKIE        = APP_COOKIE;
-static constexpr int      MAX_SESSIONS     = 16;
+static constexpr int      MAX_SESSIONS     = 48;   // ~20 phones + admin devices
 static constexpr uint32_t SESSION_DAYS     = 30;
 static constexpr uint32_t RESET_HOLD_MS    = 10000;   // hold to clear passwords
 static constexpr uint32_t FACTORY_HOLD_MS  = 30000;   // keep holding: erase everything
@@ -27,6 +28,8 @@ static constexpr uint32_t LOCKOUT_MS       = 30000;
 struct Session {
   char     tok[33];      // empty = free slot
   uint8_t  role;
+  uint8_t  user;         // musician slot (Role::User)
+  uint16_t gen;          // the musician's generation when they signed in
   uint32_t lastSeen;     // unix time, 0 = clock not set yet
 };
 
@@ -35,8 +38,10 @@ static std::mutex  mtx;
 static Session  s_sess[MAX_SESSIONS];
 static bool     s_sessDirty = false;
 static String   s_adminHash;
-static int      s_fails = 0;
-static uint32_t s_lockUntil = 0;
+// Wrong-password counters: one per musician, the last for admin / unknown names,
+// so one person's typos never lock out everyone else.
+static int      s_fails[users::MAX + 1];
+static uint32_t s_lockUntil[users::MAX + 1];
 
 static volatile int s_buttonStage = 0;
 
@@ -93,6 +98,8 @@ static bool checkPassword(const String &pw, const String &stored) {
   if (pw.isEmpty() || d <= 0) return false;
   return sameText(hashPassword(pw, stored.substring(0, d)).c_str(), stored.c_str());
 }
+String makeHash(const String &pw) { return newHash(pw); }
+bool hashMatches(const String &pw, const String &stored) { return checkPassword(pw, stored); }
 
 static String cookieToken(AsyncWebServerRequest *r) {
   if (!r->hasHeader("Cookie")) return String();
@@ -120,7 +127,7 @@ static void saveSessions() {
   s_sessDirty = false;
 }
 
-static const char *newSession(Role role) {
+static const char *newSession(Role role, int user = 0, uint16_t gen = 0) {
   int slot = -1;
   uint32_t oldest = UINT32_MAX;
   for (int i = 0; i < MAX_SESSIONS; i++) {
@@ -129,9 +136,12 @@ static const char *newSession(Role role) {
   }
   randomHex(s_sess[slot].tok, 16);
   s_sess[slot].role = (uint8_t)role;
+  s_sess[slot].user = user;
+  s_sess[slot].gen = gen;
   s_sess[slot].lastSeen = nowUnix();
   saveSessions();
-  logf("%s signed in (session %d)", roleName(role), slot);
+  if (role == Role::User) logf("musician %d signed in (session %d)", user, slot);
+  else logf("%s signed in (session %d)", roleName(role), slot);
   return s_sess[slot].tok;
 }
 
@@ -216,18 +226,34 @@ int sessionCount() {
   return n;
 }
 
-Role roleOf(AsyncWebServerRequest *r) {
+Who whoIs(AsyncWebServerRequest *r) {
+  Who w{Role::None, -1, 0};
   String tok = cookieToken(r);
-  if (tok.length() != 32) return Role::None;
-  std::lock_guard<std::mutex> lk(mtx);
-  for (auto &s : s_sess) {
-    if (s.tok[0] && sameText(s.tok, tok.c_str())) {
-      uint32_t now = nowUnix();
-      if (now && now - s.lastSeen > 86400) { s.lastSeen = now; s_sessDirty = true; }
-      return (Role)s.role;
+  if (tok.length() != 32) return w;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    for (auto &s : s_sess) {
+      if (s.tok[0] && sameText(s.tok, tok.c_str())) {
+        uint32_t now = nowUnix();
+        if (now && now - s.lastSeen > 86400) { s.lastSeen = now; s_sessDirty = true; }
+        w.role = (Role)s.role;
+        if (w.role == Role::User) { w.user = s.user; w.gen = s.gen; }
+        break;
+      }
     }
   }
-  return Role::None;
+  if (w.role == Role::User && !users::valid(w.user, w.gen)) w = Who{Role::None, -1, 0};   // reset, turned off or deleted
+  return w;
+}
+
+Role roleOf(AsyncWebServerRequest *r) { return whoIs(r).role; }
+
+void signOutUser(int user) {
+  std::lock_guard<std::mutex> lk(mtx);
+  bool any = false;
+  for (auto &s : s_sess)
+    if (s.tok[0] && s.role == (uint8_t)Role::User && s.user == user) { memset(&s, 0, sizeof(s)); any = true; }
+  if (any) { saveSessions(); logf("musician %d signed out everywhere", user); }
 }
 
 static String checkNewPassword(const String &pw, size_t minLen, const char *who) {
@@ -249,29 +275,40 @@ String setupAdmin(const String &pw, AsyncWebServerResponse *res) {
   return String();
 }
 
-String loginPassword(const String &pw, AsyncWebServerResponse *res, Role &roleOut) {
+String login(const String &nameIn, const String &pw, AsyncWebServerResponse *res, Role &roleOut) {
+  String name = nameIn; name.trim();
+  const bool asAdmin = name.isEmpty() || name.equalsIgnoreCase("admin");
+  const int slot = asAdmin ? -1 : users::find(name);
+  const int k = slot >= 0 ? slot : users::MAX;   // which wrong-password counter
   String admin;
   {
     std::lock_guard<std::mutex> lk(mtx);
-    if (s_lockUntil && (int32_t)(millis() - s_lockUntil) < 0)
-      return "Too many wrong passwords. Wait " + String((s_lockUntil - millis()) / 1000 + 1) + " s and try again.";
+    if (s_lockUntil[k] && (int32_t)(millis() - s_lockUntil[k]) < 0)
+      return "Too many wrong passwords. Wait " + String((s_lockUntil[k] - millis()) / 1000 + 1) + " s and try again.";
     admin = s_adminHash;
   }
   Role role = Role::None;
-  if (admin.length() && checkPassword(pw, admin)) role = Role::Admin;
+  String err = "Wrong password.";
+  int user = -1;
+  if (asAdmin) {
+    if (admin.length() && checkPassword(pw, admin)) role = Role::Admin;
+  } else {
+    err = users::check(name, pw, user);
+    if (err.isEmpty()) role = Role::User;
+  }
 
   std::lock_guard<std::mutex> lk(mtx);
   if (role == Role::None) {
-    if (++s_fails >= MAX_FAILS) {
-      s_fails = 0;
-      s_lockUntil = millis() + LOCKOUT_MS;
-      logf("%d wrong passwords: sign-in paused for %lu s", MAX_FAILS, LOCKOUT_MS / 1000);
+    if (++s_fails[k] >= MAX_FAILS) {
+      s_fails[k] = 0;
+      s_lockUntil[k] = millis() + LOCKOUT_MS;
+      logf("%d wrong passwords for %s: sign-in paused for %lu s", MAX_FAILS, asAdmin ? "admin" : name.c_str(), LOCKOUT_MS / 1000);
     }
-    return "Wrong password.";
+    return err;
   }
-  s_fails = 0; s_lockUntil = 0;
+  s_fails[k] = 0; s_lockUntil[k] = 0;
   roleOut = role;
-  setCookie(res, newSession(role));
+  setCookie(res, role == Role::User ? newSession(role, user, users::generation(user)) : newSession(role));
   return String();
 }
 
@@ -306,7 +343,7 @@ String changeAdminPassword(const String &current, const String &next) {
 
 String adminHash()    { std::lock_guard<std::mutex> lk(mtx); return s_adminHash; }
 
-static bool validHash(const String &h) {
+bool validHash(const String &h) {
   int d = h.indexOf('$');
   if (d != 32 || h.length() != 32 + 1 + 64) return false;
   for (size_t i = 0; i < h.length(); i++) if (i != 32 && !isxdigit((unsigned char)h[i])) return false;

@@ -3,7 +3,7 @@
 //
 // Roles:
 //   Admin — password always required. Network, firmware, mixer link, users.
-//   User  — a musician (next stage): their own page only.
+//   User  — a musician: their own mix page, only the auxes the admin allows.
 //   None  — sign-in page only.
 //
 // Sessions are random tokens in a cookie, kept across restarts, and expire
@@ -28,13 +28,18 @@ void loop();                       // recovery button, saving sign-ins
 
 bool adminSet();                   // false until first-run setup is done
 
-// Role of the browser that sent this request (from its session cookie).
+// Who sent this request (from its session cookie). A musician whose sign-in
+// was reset, turned off or deleted since counts as None.
+struct Who { Role role; int user; uint16_t gen; };
+Who  whoIs(AsyncWebServerRequest *r);
 Role roleOf(AsyncWebServerRequest *r);
+void signOutUser(int user);        // every device of one musician
 
 // Each returns "" on success or a message for the user. On success the
 // response gets the session cookie.
 String setupAdmin(const String &pw, AsyncWebServerResponse *res);
-String loginPassword(const String &pw, AsyncWebServerResponse *res, Role &roleOut);
+// name "" or "admin" = the admin password; otherwise a musician.
+String login(const String &name, const String &pw, AsyncWebServerResponse *res, Role &roleOut);
 
 // Forgot the admin password: clear it and sign everyone out (network and
 // other settings stay). Physical access only (recovery button).
@@ -52,6 +57,10 @@ String changeAdminPassword(const String &current, const String &next);
 // Backup / restore: the stored password hash ("salt$hash", never the
 // password itself). Import returns "" or an error.
 String adminHash();
+bool   validHash(const String &h);
+// Password hashing, shared with the musician accounts.
+String makeHash(const String &pw);
+bool   hashMatches(const String &pw, const String &stored);
 String importAdminHash(const String &admin);
 // First run only (no admin password yet): take the password from a backup
 // and sign this browser in as admin, so the rest of the restore can follow.

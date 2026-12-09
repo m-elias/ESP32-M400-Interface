@@ -31,6 +31,7 @@
 #include "ota.h"
 #include "settings.h"
 #include "auth.h"
+#include "users.h"
 #include "mixer.h"
 #include "app_config.h"
 
@@ -46,6 +47,7 @@ void setup() {
 
   settings::begin();
   ota::begin();
+  users::begin();
   auth::begin();
   mixer::begin();
   net::begin();

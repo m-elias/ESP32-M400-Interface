@@ -4,6 +4,7 @@
 usage: preview.py [page ...]   (page = mix diag settings network firmware users login setup)
 Writes shots/<page>-desktop.png and shots/<page>-phone.png.
 Options via env: SIM=1|0  STATE=ok|noreply  MODE=ethernet|connected|hotspot  PIN=1
+                 ROLE=admin|user  MUST=1 (musician must choose a password)
 """
 import json, os, sys, pathlib
 from playwright.sync_api import sync_playwright
@@ -46,9 +47,23 @@ STATUS = {"fw": "preview", "board": "LilyGO T-Internet-POE", "mode": MODE, "ssid
                   "full": True, "mac": "A8:42:E3:12:34:56"}}
 if MODE == "connected":
     STATUS.update({"bssid": "4E:D9:E7:F3:43:EE", "channel": 11})
+ROLE = os.environ.get("ROLE", "admin")
+SAVED = {"at": 1765150000, "aux": 1, "m": "-3.0", "s": [[1, "-3.5"], [2, "-12.0"]]}
+MUSICIANS = [
+    {"id": 0, "name": "Sam", "on": True, "must": False, "aux": [1], "mix": SAVED},
+    {"id": 1, "name": "Ann", "on": True, "must": True, "aux": [3, 4], "mix": None},
+    {"id": 2, "name": "Guest Bass", "on": False, "must": False, "aux": [5, 6, 7, 8], "mix": None},
+]
+ME = {"role": "admin", "adminSet": True, "button": True, "sessions": 3}
+if ROLE == "user":
+    ME = {"role": "user", "adminSet": True, "button": True,
+          "user": {"name": "Sam", "mustChange": os.environ.get("MUST") == "1", "auxes": [1, 2], "saved": SAVED}}
 API = {
     "/api/status": STATUS,
-    "/api/me": {"role": "admin", "adminSet": True, "button": True, "sessions": 3},
+    "/api/me": ME,
+    "/api/login/names": ["Ann", "Guest Bass", "Sam"],
+    "/api/users": {"max": 24, "users": MUSICIANS},
+    "/api/mixer/names": {k: v for k, v in NAMES.items() if k != "t"},
     "/api/settings/ui": {"accent": "#4a8fcc", "default": "#4a8fcc"},
     "/api/mixer/settings": {"sim": SIM, "baud": 115200, "timeout": 300, "gap": 20, "shown": "1-24", "simLatency": 3,
                             "simDrop": 0, "simBusy": 0, "simActivity": 0, "tx": 32, "rx": 35},

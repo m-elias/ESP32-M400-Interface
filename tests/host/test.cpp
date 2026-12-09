@@ -1,6 +1,8 @@
-// Host tests for the mixer link (mixer.cpp) and the simulated M-400 (sim.cpp).
+// Host tests for the mixer link (mixer.cpp), the simulated M-400 (sim.cpp)
+// and the musician accounts (users.cpp).
 #include "Arduino.h"
 #include "mixer.h"
+#include "users.h"
 #include <string>
 
 uint32_t g_now = 1000;
@@ -117,6 +119,69 @@ int main() {
   CHECK(mixer::sendRaw("XYZ").isEmpty(), "raw bad command queued");
   run(500);
   CHECK(has(mixer::logText(), "ERR:0"), "ERR:0 for XYZ");
+
+  // ---- musicians ----
+  CHECK(mixer::setSim(0, 0, 0, 0).isEmpty(), "quiet simulator");
+  users::begin();
+  int sam = -1, ann = -1, x = -1;
+  CHECK(users::add("Sam", 1 << 2, sam).isEmpty() && sam == 0, "add Sam");
+  CHECK(users::add(" ann ", (1 << 2) | (1 << 3), ann).isEmpty() && ann == 1, "add Ann (trimmed)");
+  CHECK(!users::add("SAM", 0, x).isEmpty(), "duplicate name, any case");
+  CHECK(!users::add("admin", 0, x).isEmpty(), "admin is reserved");
+  CHECK(!users::add("a/b", 0, x).isEmpty(), "bad character");
+  CHECK(!users::add("", 0, x).isEmpty(), "empty name");
+  CHECK(users::namesJson() == "[\"ann\",\"Sam\"]", "sorted names %s", users::namesJson().c_str());
+  int who = -1;
+  CHECK(users::check("sam", "Sam", who).isEmpty() && who == sam, "default password = name");
+  CHECK(!users::check("sam", "wrong", who).isEmpty(), "wrong password");
+  CHECK(!users::check("nobody", "x", who).isEmpty(), "unknown name");
+  CHECK(users::mustChange(sam), "must change at first sign-in");
+  CHECK(!users::allowed(sam, 3), "no mixing until the password is changed");
+  CHECK(!users::changePassword(sam, "", "abc").isEmpty(), "too short");
+  CHECK(!users::changePassword(sam, "", "ab cd").isEmpty(), "letters and numbers only");
+  CHECK(!users::changePassword(sam, "", "SAM").isEmpty(), "not the name");
+  CHECK(users::changePassword(sam, "", "drum5").isEmpty(), "first change needs no current password");
+  CHECK(!users::mustChange(sam) && users::allowed(sam, 3) && !users::allowed(sam, 4), "AUX 3 only");
+  CHECK(!users::changePassword(sam, "nope", "drum6").isEmpty(), "later changes need the current one");
+  CHECK(users::check("Sam", "drum5", who).isEmpty(), "new password works");
+
+  // Save from AUX 3 (watched, so every level is known), recall onto AUX 4.
+  mixer::setSend(2, 3, -77);
+  run(500);
+  CHECK(!users::saveMix(sam, 4).isEmpty(), "can't save someone else's aux");
+  CHECK(users::saveMix(sam, 3).isEmpty(), "save");
+  CHECK(has(users::meJson(sam), "\"aux\":3") && has(users::meJson(sam), "[2,\"-7.7\"]"), "saved: %s", users::meJson(sam).c_str());
+  CHECK(users::update(sam, "Sam", true, (1 << 2) | (1 << 3)).isEmpty(), "allow AUX 4 too");
+  CHECK(users::recallMix(sam, 4).isEmpty(), "recall onto AUX 4");
+  run(1500);
+  CHECK(mixer::send(2, 4) == -77, "recalled level on AUX 4: %d", mixer::send(2, 4));
+  CHECK(mixer::auxMaster(4) == mixer::auxMaster(3), "recalled master");
+
+  // Admin changes end sign-ins: generation bumps.
+  uint16_t g = users::generation(sam);
+  CHECK(users::update(sam, "Sam", true, 1 << 2).isEmpty() && users::generation(sam) == g, "aux change keeps the sign-in");
+  CHECK(!users::allowed(sam, 4), "AUX 4 taken away");
+  CHECK(users::update(sam, "Sammy", true, 1 << 2).isEmpty() && users::generation(sam) != g, "rename signs out");
+  g = users::generation(sam);
+  CHECK(users::update(sam, "Sammy", false, 1 << 2).isEmpty() && !users::valid(sam, g), "turned off");
+  CHECK(!users::check("Sammy", "drum5", who).isEmpty(), "turned-off musician can't sign in");
+  CHECK(users::update(sam, "Sammy", true, 1 << 2).isEmpty(), "back on");
+  CHECK(users::resetPassword(sam).isEmpty() && users::mustChange(sam) && users::check("Sammy", "Sammy", who).isEmpty(), "reset");
+
+  // Backup and restore.
+  String list = users::listJson(true);
+  CHECK(has(list, "\"hash\":") && has(list, "\"name\":\"Sammy\""), "list with hashes: %s", list.c_str());
+  CHECK(!has(users::listJson(), "\"hash\""), "no hashes without secrets");
+  users::removeAll();
+  CHECK(users::namesJson() == "[]", "all gone");
+  CHECK(users::import("Sam", true, 1 << 2, false, "00000000000000000000000000000000$drum5",
+                      "1700000000;3;-3.0;1:INF,2:-7.7").isEmpty(), "import");
+  int s2 = users::find("sam");
+  CHECK(s2 >= 0 && !users::mustChange(s2) && users::check("Sam", "drum5", who).isEmpty(), "imported password");
+  CHECK(has(users::meJson(s2), "[1,\"INF\"]") && has(users::meJson(s2), "\"m\":\"-3.0\""), "imported mix: %s", users::meJson(s2).c_str());
+  CHECK(users::import("Kim", true, 0, false, "", "").isEmpty() && users::mustChange(users::find("kim")), "no hash: back to the name");
+  CHECK(!users::import("Lee", true, 0, false, "", "garbage").isEmpty(), "damaged mix refused");
+  CHECK(users::remove(s2).isEmpty() && users::find("sam") < 0, "delete");
 
   // ---- serial port: exact bytes, ack handling, Xoff, no reply ----
   mixer::unwatch(7);

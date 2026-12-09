@@ -11,6 +11,7 @@
 #include "app_config.h"
 #include "settings.h"
 #include "mixer.h"
+#include "users.h"
 #include <Preferences.h>
 #include <mutex>
 #include <ESPAsyncWebServer.h>
@@ -98,17 +99,18 @@ static void redirectToPortal(AsyncWebServerRequest *r) {
 
 // ---- access control ---------------------------------------------------------
 
-enum class Need { Public, Admin };
+enum class Need { Public, User, Admin };   // User = a musician or the admin
 
 static Need needFor(const String &url) {
   if (url == "/theme.css" || url == "/restore.js") return Need::Public;
   if (url.startsWith("/api/")) {
     if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
-        url == "/api/login") return Need::Public;
+        url == "/api/login" || url == "/api/login/names") return Need::Public;
+    if (url.startsWith("/api/me/")) return Need::User;
     return Need::Admin;
   }
-  if (url == "/" || url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" ||
-      url == "/settings" || url == "/ws") return Need::Admin;
+  if (url == "/" || url == "/ws") return Need::User;
+  if (url == "/diag" || url == "/network" || url == "/firmware" || url == "/users" || url == "/settings") return Need::Admin;
   return Need::Public;   // /login, /setup, /touch.css, scripts, captive-portal probes
 }
 
@@ -143,18 +145,20 @@ static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
     return;
   }
   const auth::Role role = auth::roleOf(r);
-  if (role == auth::Role::Admin) { next(); return; }
+  if (role == auth::Role::Admin || (role == auth::Role::User && need == Need::User)) { next(); return; }
   if (api) r->send(role == auth::Role::None ? 401 : 403, "text/plain",
                    role == auth::Role::None ? "Please sign in." : "Admin sign-in needed.");
+  else if (role == auth::Role::User) redirect(r, "/");          // a musician on an admin page
   else redirect(r, "/login?next=" + url);
 }
 
 static String meJson(AsyncWebServerRequest *r) {
-  auth::Role role = auth::roleOf(r);
-  String j = "{\"role\":\"" + String(auth::roleName(role)) + "\",";
+  const auth::Who who = auth::whoIs(r);
+  String j = "{\"role\":\"" + String(auth::roleName(who.role)) + "\",";
   j += "\"adminSet\":" + String(auth::adminSet() ? "true" : "false") + ",";
   j += "\"button\":" + String(auth::hasButton() ? "true" : "false");
-  if (role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+  if (who.role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+  if (who.role == auth::Role::User) j += ",\"user\":" + users::meJson(who.user);
   return j + "}";
 }
 
@@ -167,24 +171,42 @@ static String meJson(AsyncWebServerRequest *r) {
 //                   "r:<command>"        raw command for the test console
 //                   "n"                  read every name again
 //   to the page:    {"t":"names",...} {"t":"aux",...} {"t":"link",...} {"t":"log","e":[...]}
+//                   {"t":"me"}  the musician's account changed: fetch /api/me again
+// Musicians may only watch and change their allowed auxes; "l", "r" and "n"
+// are admin only. A musician's page is closed when they're signed out.
 
 static AsyncWebSocket ws("/ws");
 
-struct Client { uint32_t id; uint8_t aux; bool log, polls; uint32_t auxVer, namesVer, logSeq, linkAt; };
-static Client     s_cl[8];
+struct Client {
+  uint32_t id; uint8_t aux; bool log, polls; uint32_t auxVer, namesVer, logSeq, linkAt;
+  int8_t user; uint16_t gen; uint32_t usersVer;   // user -1 = admin
+};
+// lwIP in this core allows 16 TCP connections in all, so about 12 open mix
+// pages at once (phones drop theirs when the screen locks) plus a few for
+// page loads.
+static constexpr int MAX_PAGES = 12;
+static Client     s_cl[MAX_PAGES];
 static std::mutex s_clMtx;
 
 static Client *clientFor(uint32_t id, bool create) {   // s_clMtx held
   for (auto &c : s_cl) if (c.id == id) return &c;
   if (!create) return nullptr;
-  for (auto &c : s_cl) if (!c.id) { c = Client{id, 0, false, false, 0, 0, 0, 0}; return &c; }
+  for (auto &c : s_cl) if (!c.id) { c = Client{id, 0, false, false, 0, 0, 0, 0, -1, 0, 0}; return &c; }
   return nullptr;
 }
 
 static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type, void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
+    const auth::Who who = auth::whoIs((AsyncWebServerRequest *)arg);
     std::lock_guard<std::mutex> lk(s_clMtx);
-    if (!clientFor(c->id(), true)) c->close();         // too many pages open
+    Client *cl = clientFor(c->id(), true);
+    if (!cl || who.role == auth::Role::None) {          // too many pages open / signed out
+      if (!cl) c->text("{\"t\":\"full\"}");
+      c->close(); return;
+    }
+    cl->user = who.role == auth::Role::User ? who.user : -1;
+    cl->gen = who.gen;
+    cl->usersVer = users::version();
     return;
   }
   if (type == WS_EVT_DISCONNECT) {
@@ -199,6 +221,20 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
   char buf[81]; memcpy(buf, data, len); buf[len] = 0;
   const char k = buf[0];
   const char *v = len > 2 ? buf + 2 : "";
+  int user = -1;
+  { std::lock_guard<std::mutex> lk(s_clMtx);
+    Client *cl = clientFor(c->id(), false);
+    if (!cl) return;
+    user = cl->user; }
+  if (user >= 0) {                                       // a musician: only their auxes
+    if (k == 'l' || k == 'r' || k == 'n') return;
+    int aux = k == 's' ? 0 : atoi(v);
+    if (k == 's') { int in = 0; sscanf(v, "%d,%d", &in, &aux); }
+    if (!(k == 'w' && aux == 0) && !users::allowed(user, aux)) {
+      c->text("{\"t\":\"err\",\"msg\":\"That mix isn't one of yours.\"}");
+      return;
+    }
+  }
   if (k == 'w') {
     const int aux = constrain(atoi(v), 0, mixer::AUXES);
     { std::lock_guard<std::mutex> lk(s_clMtx);
@@ -232,7 +268,7 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
 static void wsLoop() {
   static uint32_t lastRun = 0, lastCleanup = 0;
   const uint32_t now = millis();
-  if (now - lastCleanup > 1000) { lastCleanup = now; ws.cleanupClients(6); }
+  if (now - lastCleanup > 1000) { lastCleanup = now; ws.cleanupClients(MAX_PAGES); }
   if (!ws.count() || now - lastRun < 50) return;
   lastRun = now;
   const uint32_t nv = mixer::namesVersion();
@@ -244,6 +280,12 @@ static void wsLoop() {
     if (!cl.id) continue;
     AsyncWebSocketClient *c = ws.client(cl.id);
     if (!c) { mixer::unwatch(cl.id); cl.id = 0; continue; }
+    if (cl.user >= 0 && cl.usersVer != users::version()) {   // their account changed
+      cl.usersVer = users::version();
+      if (!users::valid(cl.user, cl.gen)) { mixer::unwatch(cl.id); c->close(); cl.id = 0; continue; }
+      if (cl.aux && !users::allowed(cl.user, cl.aux)) { cl.aux = 0; mixer::watch(cl.id, 0); }
+      c->text("{\"t\":\"me\"}");
+    }
     if (!c->canSend()) continue;                            // slow phone: catch up next time
     if (cl.namesVer != nv) { cl.namesVer = nv; c->text("{\"t\":\"names\"," + mixer::namesJson().substring(1)); }
     if (cl.aux) {
@@ -262,7 +304,7 @@ static void wsLoop() {
 
 static void addMixerRoutes() {
   ws.onEvent(wsEvent);
-  ws.handleHandshake([](AsyncWebServerRequest *r) { return auth::roleOf(r) == auth::Role::Admin; });
+  ws.handleHandshake([](AsyncWebServerRequest *r) { return auth::roleOf(r) != auth::Role::None; });
   server.addHandler(&ws);
   server.on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", STRIPS_JS, true); });
   server.on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", DIAG_PAGE, false); });
@@ -285,6 +327,7 @@ static void addMixerRoutes() {
   server.on("/api/mixer/ping", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::pingStart(intArg(r, "n", 20))); });
   server.on("/api/mixer/sweep", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::sweepStart(intArg(r, "aux", 1))); });
   server.on("/api/mixer/test", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::pingJson()); });
+  server.on("/api/mixer/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::namesJson()); });
   server.on("/api/mixer/names", HTTP_POST, [](AsyncWebServerRequest *r) { mixer::refreshNames(); r->send(200, "text/plain", "ok"); });
   server.on("/api/mixer/clear", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (formArg(r, "what") == "log") mixer::clearLog(); else mixer::clearStats();
@@ -343,6 +386,7 @@ static String backupJson(bool secrets) {
   j += ",\"fw\":\"" FW_VERSION "\",\"host\":\"" + net::jsonEscape(net::hostname()) + "\"";
   j += ",\"mixer\":" + mixer::settingsJson();
   j += ",\"accent\":\"" + s_accent + "\"";
+  j += ",\"users\":" + users::listJson(secrets);      // password entries only with the secrets
   if (secrets) {
     j += ",\"secrets\":{\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",\"pass\":\"" +
          net::jsonEscape(net::savedPass()) + "\",\"admin\":\"" + auth::adminHash() + "\"}";
@@ -380,7 +424,7 @@ static void addAuthRoutes() {
     if (auth::adminSet()) redirect(r, "/login"); else sendProgmem(r, "text/html", SETUP_PAGE, false);
   });
   server.on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", USERS_PAGE, false); });
-  server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, meJson(r)); });
+  server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, users::namesJson()); });
 
   // Before /api/setup: a plain "/api/setup" handler also matches "/api/setup/...".
   server.on("/api/setup/restore", HTTP_POST, [](AsyncWebServerRequest *r) {
@@ -396,7 +440,7 @@ static void addAuthRoutes() {
   server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *r) {
     auth::Role role = auth::Role::None;
     AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
-    String e = auth::loginPassword(formArg(r, "pw"), res, role);
+    String e = auth::login(formArg(r, "name"), formArg(r, "pw"), res, role);
     if (e.length()) { delete res; r->send(400, "text/plain", e); return; }
     res->addHeader("X-Role", auth::roleName(role));
     r->send(res);
@@ -417,6 +461,91 @@ static void addAuthRoutes() {
   server.on("/api/users/signoutall", HTTP_POST, [](AsyncWebServerRequest *r) {
     auth::signOutAll();
     r->send(200, "text/plain", "ok");
+  });
+  // GET only, so it can't swallow the POST /api/users/... routes.
+  server.on("/api/users", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, "{\"max\":" + String(users::MAX) + ",\"users\":" + users::listJson() + "}");
+  });
+}
+
+// ---- musicians ----------------------------------------------------------------
+
+static uint16_t auxMaskArg(AsyncWebServerRequest *r) {   // "1,2,5" -> bits
+  String v = formArg(r, "aux");
+  uint16_t m = 0;
+  int i = 0;
+  while (i < (int)v.length()) {
+    int c = v.indexOf(',', i); if (c < 0) c = v.length();
+    int a = v.substring(i, c).toInt();
+    if (a >= 1 && a <= mixer::AUXES) m |= 1 << (a - 1);
+    i = c + 1;
+  }
+  return m;
+}
+
+// A musician's own requests. The admin has no account of this kind.
+static bool asMusician(AsyncWebServerRequest *r, int &slot) {
+  const auth::Who who = auth::whoIs(r);
+  if (who.role != auth::Role::User) { r->send(403, "text/plain", "Sign in as a musician for this."); return false; }
+  slot = who.user;
+  return true;
+}
+
+static void addUserRoutes() {
+  // Own page
+  server.on("/api/me/password", HTTP_POST, [](AsyncWebServerRequest *r) {
+    int slot; if (!asMusician(r, slot)) return;
+    sendResult(r, users::changePassword(slot, formArg(r, "current"), formArg(r, "next")));
+  });
+  server.on("/api/me/save", HTTP_POST, [](AsyncWebServerRequest *r) {
+    int slot; if (!asMusician(r, slot)) return;
+    sendResult(r, users::saveMix(slot, intArg(r, "aux", 0)), users::meJson(slot));
+  });
+  server.on("/api/me/recall", HTTP_POST, [](AsyncWebServerRequest *r) {
+    int slot; if (!asMusician(r, slot)) return;
+    sendResult(r, users::recallMix(slot, intArg(r, "aux", 0)));
+  });
+  // After the /api/me/... routes: a plain "/api/me" handler also matches "/api/me/...".
+  server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, meJson(r)); });
+
+  // Admin
+  server.on("/api/users/add", HTTP_POST, [](AsyncWebServerRequest *r) {
+    int slot = -1;
+    String e = users::add(formArg(r, "name"), auxMaskArg(r), slot);
+    sendResult(r, e, e.isEmpty() ? "{\"id\":" + String(slot) + "}" : String());
+  });
+  server.on("/api/users/update", HTTP_POST, [](AsyncWebServerRequest *r) {
+    const int id = intArg(r, "id", -1);
+    const uint16_t g = users::generation(id);
+    String e = users::update(id, formArg(r, "name"), formArg(r, "on") != "0", auxMaskArg(r));
+    if (e.isEmpty() && users::generation(id) != g) auth::signOutUser(id);   // renamed or turned off
+    sendResult(r, e);
+  });
+  server.on("/api/users/reset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    const int id = intArg(r, "id", -1);
+    String e = users::resetPassword(id);
+    if (e.isEmpty()) auth::signOutUser(id);
+    sendResult(r, e);
+  });
+  server.on("/api/users/delete", HTTP_POST, [](AsyncWebServerRequest *r) {
+    const int id = intArg(r, "id", -1);
+    String e = users::remove(id);
+    if (e.isEmpty()) auth::signOutUser(id);
+    sendResult(r, e);
+  });
+  server.on("/api/users/signout", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::signOutUser(intArg(r, "id", -1));
+    r->send(200, "text/plain", "ok");
+  });
+  // Restore: clear, then import each musician from the backup file.
+  server.on("/api/users/clear", HTTP_POST, [](AsyncWebServerRequest *r) {
+    for (int i = 0; i < users::MAX; i++) auth::signOutUser(i);
+    users::removeAll();
+    r->send(200, "text/plain", "ok");
+  });
+  server.on("/api/users/import", HTTP_POST, [](AsyncWebServerRequest *r) {
+    sendResult(r, users::import(formArg(r, "name"), formArg(r, "on") != "0", auxMaskArg(r), formArg(r, "must") == "1",
+                                formArg(r, "hash"), formArg(r, "mix")));
   });
 }
 
@@ -498,6 +627,7 @@ void begin() {
   });
   server.addMiddleware(guard);
   addAuthRoutes();
+  addUserRoutes();
   addMixerRoutes();
   addAppearanceRoutes();
   addBackupRoutes();
