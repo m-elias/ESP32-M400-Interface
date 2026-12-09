@@ -777,14 +777,13 @@ function parseDb(t){
 // labels: [{num, name}]. onChange(i, level) while a fader moves.
 // Like a physical fader: grab the round handle and slide it; touches elsewhere
 // scroll the page. Fader speed, remembered per browser in 'faderSpeed':
-//   0 Smart  (default): follows how fast the finger moves. Slow moves go 1/6
-//            as far as the finger (fine trims), quick sweeps go all the way.
-//   3 Slow   the handle always moves 1/3 as far as the finger.
-//   1 Direct the handle stays under the finger.
+//   0 Adaptive (default): follows how fast the finger moves. Slow moves go
+//              1/6 as far as the finger (fine trims), quick sweeps go all the way.
+//   3 Slow     the handle always moves 1/3 as far as the finger.
 // Moving your finger away from the fader while dragging slows it a further
 // 2, 4 or 8 times. Tap the value to type an exact level.
-function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return [0,1,3].includes(v)?v:0; }
-// Handle travel per finger travel for Smart, from finger speed in px/ms:
+function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===3?3:0; }
+// Handle travel per finger travel for Adaptive, from finger speed in px/ms:
 // 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
 function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
 // Layout: rows (phone) or columns, Auto / Rows / Columns remembered per browser.
@@ -913,7 +912,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     </div>
     <div class="mixbar" style="margin-top:10px;align-items:center">
       <span class="hint" style="margin:0;flex:none">Fader speed</span>
-      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Smart</button><button data-s="3">Slow</button><button data-s="1">Direct</button></div>
+      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
     </div>
     <p class="hint" id="scene"></p>
   </div>
@@ -949,12 +948,11 @@ const pend={};                                          // fader moves waiting t
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
 const HOWTO={
   0:'Grab a round handle and slide it: slowly for small changes, quickly to go further.',
-  3:'Grab a round handle and slide it. It moves a third as far as your finger, for fine changes.',
-  1:'Grab a round handle and slide it. It stays under your finger.'};
+  3:'Grab a round handle and slide it. It moves a third as far as your finger, for fine changes.'};
 function drawSpeed(){
   const v=faderSpeed();
   $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':'');
-  $('howTo').textContent=HOWTO[v]+' Move your finger away from the fader while sliding for '+(v==1?'':'even ')+'finer control. Tap a level to type one.';
+  $('howTo').textContent=HOWTO[v]+' Move your finger away from the fader while sliding for even finer control. Tap a level to type one.';
 }
 $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('faderSpeed',b.dataset.s); }catch(e){} drawSpeed(); });
 drawSpeed();
