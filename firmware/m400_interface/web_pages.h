@@ -160,7 +160,7 @@ async function load(){
   try{
     const s=await (await fetch('/api/status')).json(); last=s;
     const e=s.eth||{};
-    $('eLink').innerHTML=e.link?'<span class="badge ok">'+e.speed+' Mbps</span> '+(e.full?'full':'half')+' duplex'
+    $('eLink').innerHTML=e.link?'<span class="badge ok">'+e.speed+' Mbps</span><br>'+(e.full?'Full':'Half')+' duplex'
       :e.ok?'<span class="badge warn">No link</span>':'Not available';
     $('eAddr').innerHTML=e.ip?'<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a><a class="addr" href="http://'+e.ip+'/">'+e.ip+'</a>':(e.link?'Waiting for DHCP…':'—');
     $('eMac').textContent=e.mac||'—';
