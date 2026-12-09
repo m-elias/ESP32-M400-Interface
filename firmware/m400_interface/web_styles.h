@@ -565,6 +565,11 @@ select { padding-right:48px; cursor:pointer;
 /* ---- M-400 pages ---- */
 .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .mixbar { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:flex-end; }
+/* Fader speed and layout, under the faders: side by side, stacked on phones */
+.viewctl { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 28px; margin-top:16px; }
+.viewctl > div { display:flex; flex-direction:column; align-items:center; gap:6px; flex:0 1 300px; }
+.viewctl .hint { margin:0; }
+.viewctl .seg { width:100%; }
 .master-card .strips.rows .strip .lbl { width:150px; }
 .master-in { padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #2d3848; }   /* master inside the fader card */
 .strips.master .fill, .strips.master .knob { background:#d68910; }

@@ -907,7 +907,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
         <label for="aux">Mix</label>
         <select id="aux" onchange="pick(+this.value)"></select>
       </div>
-      <div class="seg" id="layout" style="flex:0 1 300px"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div>
     </div>
     <p class="hint" id="scene"></p>
   </div>
@@ -919,9 +918,11 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
     <div class="master-card master-in"><div id="master"></div></div>
     <div id="faders"></div>
-    <div class="mixbar" style="margin-top:14px;align-items:center;justify-content:center">
-      <span class="hint" style="margin:0;flex:none">Fader speed</span>
-      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
+    <div class="viewctl">
+      <div><span class="hint">Fader speed</span>
+        <div class="seg" id="speed"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div></div>
+      <div><span class="hint">Layout</span>
+        <div class="seg" id="layout"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div></div>
     </div>
     <p class="hint" id="howTo" style="text-align:center"></p>
   </div>
