@@ -529,8 +529,10 @@ select { padding-right:48px; cursor:pointer;
 .tabbar { position:sticky; top:0; z-index:8; background:#16202e; border-bottom:1px solid #2c3a4e; }
 .tabbar .tabs { display:flex; max-width:1024px; margin:0 auto; border:1px solid #3a4658; border-radius:8px; overflow:hidden; }
 .tabbar { padding:8px 10px; }
-.tabbar .tabs a { flex:1 1 0; text-align:center; padding:11px 2px; color:#d5dbe2; background:#1a2230; text-decoration:none;
-  font-size:14px; white-space:nowrap; }
+/* Tabs size to their labels (spare width shared out), so the text can be
+   larger: about 17px on a typical phone, scaling down on narrow ones. */
+.tabbar .tabs a { flex:1 1 auto; text-align:center; padding:11px 4px; color:#d5dbe2; background:#1a2230; text-decoration:none;
+  font-size:clamp(14px, 4.4vw, 17px); font-weight:500; white-space:nowrap; }
 .tabbar .tabs a + a { border-left:1px solid #3a4658; }
 .tabbar .tabs a.on { background:var(--accent-btn); color:var(--on-color); }
 .tabbar .tabs .lg { display:none; }
