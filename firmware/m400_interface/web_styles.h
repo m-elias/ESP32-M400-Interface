@@ -614,8 +614,14 @@ h3.sub { font-size:16px; margin:14px 0 4px; color:#93a0b3; font-weight:600; }
 .auxrow label { margin:0; flex:none; font-weight:600; }
 .auxrow select { flex:1; min-width:0; margin:0; }
 .ftitlerow { display:flex; align-items:center; gap:10px; border-bottom:1px solid #2d3848; margin-bottom:12px; }
-.ftitlerow h2 { flex:1; min-width:0; border:0 !important; margin:0; padding:10px 0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ftitlerow h2 { flex:1; min-width:0; border:0 !important; margin:0; padding:10px 0; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .quicksave { display:flex; gap:6px; flex:none; }
 .quicksave .touch-button { min-height:38px; padding:6px 12px; font-size:15px; width:auto; margin:0; }
+/* phones: master label on its own line so the fader gets the full width */
+@media (max-width:600px) {
+  .strips.master.rows .strip { flex-wrap:wrap; row-gap:4px; }
+  .master-card .strips.rows .strip .lbl { width:100%; }
+  .strips.master .lbl .num { display:none; }
+}
 )rawliteral";
 

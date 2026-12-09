@@ -961,9 +961,12 @@ $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStora
 drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
-master.build([{num:'',name:'Mix Master Output'}]);
+master.build([{num:'',name:'Master Output'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
+function auxShort(a){ const n=names&&(names.aux[a-1]||'').trim(); return n||'AUX '+a; }
+function setTitle(){ $('ftitle').textContent=auxLabel(aux);
+  const nm=$('master').querySelector('.nm'); if(nm) nm.textContent=auxShort(aux)+' Master Output'; }
 function canMix(){ return !me||!me.mustChange; }
 function fillAux(){
   const l=auxList();
@@ -978,13 +981,13 @@ function pick(a){
   for(let i=0;i<strips.count();i++) strips.set(i,null);
   master.set(0,null);
   if(canMix()) live.send('w:'+aux);
-  $('ftitle').textContent=auxLabel(aux);
+  setTitle();
 }
 function onNames(m){
   const rebuild=!names||names.shown.join()!==m.shown.join()||names.in.join()!==m.in.join();
   names=m; shown=m.shown;
   if(rebuild) strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch})));
-  if(ready) fillAux(); $('ftitle').textContent=auxLabel(aux); drawSaved();
+  if(ready) fillAux(); setTitle(); drawSaved();
   $('scene').textContent=m.scene>=0?'Scene '+String(m.scene).padStart(3,'0')+(m.sceneName?' · '+m.sceneName:''):'';
 }
 function onAux(m){
@@ -1442,8 +1445,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   <div class="card-cols">
   <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Appearance</h2>
-    <div class="status-item"><span>Accent colour</span>
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Accent colour</h2>
+    <div class="status-item"><span>Colour</span>
       <input type="color" id="accent" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="pickAccent()"></div>
     <div class="form-group">
       <label for="accentHex">Hex code</label>
@@ -1454,7 +1457,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <button class="touch-button" onclick="saveAccent()">Save colour</button>
       <button class="touch-button secondary" onclick="resetAccent()">Default</button>
     </div>
-    <h3 class="sub">Home-screen icon</h3>
+  </div>
+  <div class="card">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Home-screen icon</h2>
     <div class="row" id="iconShapes" style="gap:14px;align-items:center;flex-wrap:wrap">
       <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:22%;flex:none">
       <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:34%;flex:none">
