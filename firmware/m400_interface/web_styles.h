@@ -423,7 +423,8 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .auxgrid input { width:22px; height:22px; flex:none; margin:0; }
 .auxgrid label.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 22%, transparent); }
 .mus { background:#1e2633; border:1px solid #344156; border-radius:10px; margin:10px 0; }
-.mus.open { border-color:var(--accent); }
+.mus.open { border-color:#e0a030; box-shadow:inset 0 0 0 1px #e0a030; }   /* editing: amber, as in the DMX Deck */
+.mus.open .mus-edit { color:#f0c27b; }
 .mus-head { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; cursor:pointer; padding:12px 14px; }
 .mus-head:active { background:#263041; border-radius:10px; }
 .mus-edit { margin-left:auto; color:var(--accent-lt); font-weight:600; white-space:nowrap; }
