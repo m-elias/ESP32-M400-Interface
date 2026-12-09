@@ -17,6 +17,7 @@
 #include <LittleFS.h>
 #include <qrcode.h>
 #include <mutex>
+#include <memory>
 #include <ESPAsyncWebServer.h>
 #include <WiFi.h>
 
@@ -45,7 +46,33 @@ void loop() {
   if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) settings::factoryReset();
 }
 
+// Changes with every new home-screen icon (see the icon section). Pages carry
+// it on their icon links in place of ICONVER0, so a browser that kept an old
+// icon (Firefox keeps them for good) fetches the new one.
+static uint32_t s_iconVer = 1;
+
 static void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+  if (!strcmp(type, "text/html") && strstr(data, "ICONVER0")) {
+    // Same length in and out, so the page streams straight from flash.
+    struct Patch { const char *data; size_t len; size_t at[4]; int n; char ver[9]; };
+    auto p = std::make_shared<Patch>();
+    p->data = data; p->len = strlen(data); p->n = 0;
+    snprintf(p->ver, sizeof(p->ver), "%08lu", (unsigned long)(s_iconVer % 100000000UL));
+    for (const char *f = strstr(data, "ICONVER0"); f && p->n < 4; f = strstr(f + 8, "ICONVER0")) p->at[p->n++] = f - data;
+    AsyncWebServerResponse *r = req->beginResponse(type, p->len, [p](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+      const size_t n = std::min(maxLen, p->len - index);
+      memcpy(buf, p->data + index, n);
+      for (int t = 0; t < p->n; t++)
+        for (int k = 0; k < 8; k++) {
+          const size_t pos = p->at[t] + k;
+          if (pos >= index && pos < index + n) buf[pos - index] = p->ver[k];
+        }
+      return n;
+    });
+    r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+    req->send(r);
+    return;
+  }
   AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
   r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
   req->send(r);
@@ -396,10 +423,9 @@ static File s_iconFile;
 
 static bool customIcon() { return s_fs && LittleFS.exists("/icon-192.png") && LittleFS.exists("/icon-180.png"); }
 static AsyncWebServerRequest *s_iconReq = nullptr;   // the upload in progress
-// Changes with every new icon. It goes on the icon addresses in the manifest,
-// so a phone adding the page to its home screen fetches the new picture
-// instead of one it kept from before.
-static uint32_t s_iconVer = 1;
+// s_iconVer (declared at the top) goes on the icon addresses in the manifest
+// and the pages, so a phone adding the page to its home screen fetches the new
+// picture instead of one it kept from before.
 static void bumpIconVer() { s_iconVer++; uiPrefs.putUInt("iconv", s_iconVer); }
 
 static void sendIcon(AsyncWebServerRequest *r, const char *file, const uint8_t *def, size_t len) {

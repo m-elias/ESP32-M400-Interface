@@ -14,8 +14,8 @@
   "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" \
   "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
   "<meta name='apple-mobile-web-app-title' content='Monitor Mix'><meta name='theme-color' content='#111827'>" \
-  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png'>" \
-  "<link rel='icon' type='image/png' href='/icon-192.png'>" \
+  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png?v=ICONVER0'>" \
+  "<link rel='icon' type='image/png' href='/icon-192.png?v=ICONVER0'>" \
   "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
@@ -683,14 +683,6 @@ async function restoreBackup(f,ui){
 
 // Tab bar on every page and the optional pinned connection line (per browser).
 const char NAV_JS[] PROGMEM = R"rawliteral(
-// Point the page's icon links at the current icon version (from the manifest),
-// so a browser that kept an old icon picks up a changed one for "Add to Home
-// screen" (Firefox uses these links rather than the manifest).
-fetch('/manifest.json').then(r=>r.json()).then(m=>{
-  const v=((m.icons&&m.icons[0]&&m.icons[0].src)||'').split('?v=')[1]; if(!v) return;
-  document.querySelectorAll("link[rel='icon'],link[rel='apple-touch-icon']").forEach(l=>{
-    l.href=l.getAttribute('href').split('?')[0]+'?v='+v; });
-}).catch(()=>{});
 // ESP32-M400-Interface tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
