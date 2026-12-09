@@ -88,7 +88,8 @@ screen locks.
 **On the phone's home screen:** "Add to Home Screen" (iPhone: Share menu;
 Android: browser menu) opens the page full screen with its own icon (above).
 The icon can be replaced in Settings > Appearance with any picture; phones cut
-it to their own shape, so keep the subject inside the middle 80%.
+it to their own shape, so keep the subject inside the middle 80%. Browser tabs
+always show a small built-in music note instead.
 
 **Sign-in card:** Users > "Print a sign-in card" prints a QR code that opens
 the mix page, plus an optional one that joins the phone to the Wi-Fi, or
@@ -100,10 +101,12 @@ choice.
 
 ### Admin
 
-Sign in as admin (set on first start). Tabs (Diagnostics and Network are shortened on phones):
+Sign in as admin (set on first start). Tabs (Diagnostics and Network are
+shortened on phones):
 
 - **Mix**: pick an AUX, move its channel faders and its level. Changes made at
-  the console show up within about a second.
+  the console show up within about a second. A banner says when the mixer is
+  simulated or not answering, with a link to the setting or to Diagnostics.
 - **Diagnostics**: link state and counters, a command console with a command
   builder, round-trip and whole-mix read tests, and a live traffic log
   (downloadable).
@@ -114,9 +117,9 @@ Sign in as admin (set on first start). Tabs (Diagnostics and Network are shorten
 - **Network**: Ethernet status, Wi-Fi fallback, device name.
 - **Update**: firmware update, switch back, backup / restore (including the
   musicians and their saved mixes).
-- **Users**: musicians (add, rename, turn off, tick their auxes, reset
-  password, sign out, delete; up to 24), the sign-in card, admin password,
-  sign-outs.
+- **Users**: musicians (add, rename, turn off, tick their auxes by their
+  M-400 names, reset password, sign out, delete; up to 24), the sign-in card,
+  admin password, sign-outs.
 
 The pinned network line under the tabs (pin it on the Network page) shows the
 connection, address and firmware version on every page.
