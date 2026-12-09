@@ -76,7 +76,7 @@ API = {
     "/api/scan": {"networks": [{"ssid": "example-wifi", "rssi": -59, "ch": 11, "aps": 2, "open": False}]},
 }
 PAGES = {"mix": "/", "diag": "/diag", "settings": "/settings", "network": "/network", "firmware": "/firmware",
-         "users": "/users", "login": "/login", "setup": "/setup"}
+         "users": "/users", "login": "/login", "setup": "/setup", "card": "/card"}
 FILES = {**{v: k + ".html" for k, v in PAGES.items()},
          "/touch.css": "touch.css", "/strips.js": "strips.js", "/restore.js": "restore.js", "/nav.js": "nav.js"}
 
@@ -89,6 +89,13 @@ def handle(route):
         name = FILES[path]
         ctype = "text/css" if name.endswith(".css") else "text/javascript" if name.endswith(".js") else "text/html"
         return route.fulfill(status=200, content_type=ctype, body=(OUT / name).read_text())
+    if path == "/api/qr.svg":   # stand-in pattern; the device draws the real code
+        cells = "".join(f"<rect x='{x}' y='{y}' width='1' height='1'/>" for y in range(25) for x in range(25)
+                        if (x * 7 + y * 13 + x * y) % 3 == 0 or (x < 7 and y < 7) or (x > 17 and y < 7) or (x < 7 and y > 17))
+        return route.fulfill(status=200, content_type="image/svg+xml",
+                             body=f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 33 33'><rect x='-4' y='-4' width='33' height='33' fill='#fff'/>{cells}</svg>")
+    if path.startswith("/icon-"):
+        return route.fulfill(status=200, content_type="image/png", body=(HERE / "../../build/icon.png").read_bytes() if (HERE / "../../build/icon.png").exists() else b"")
     if path == "/theme.css":
         return route.fulfill(status=200, content_type="text/css", body="")
     return route.fulfill(status=404, body="")

@@ -12,7 +12,10 @@
 #define PAGE_HEAD(title) \
   "<!DOCTYPE html><html><head><meta charset='UTF-8'>" \
   "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" \
-  "<meta name='apple-mobile-web-app-capable' content='yes'>" \
+  "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
+  "<meta name='apple-mobile-web-app-title' content='Monitor Mix'><meta name='theme-color' content='#111827'>" \
+  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png'>" \
+  "<link rel='icon' type='image/png' href='/icon-192.png'>" \
   "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
@@ -499,6 +502,7 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
     <label>Mixes they may use</label>
     <div class="auxgrid" id="addAux"></div>
     <button class="touch-button" onclick="addMus()">Add musician</button>
+    <p class="hint" style="margin-top:14px"><a href="/card" style="color:var(--accent-lt)">Print a sign-in card</a> with a QR code for the stage.</p>
   </div>
 
   <div class="card-cols">
@@ -1020,6 +1024,78 @@ const live=Live(m=>{
 loadMe();
 </script></body></html>)rawliteral";
 
+// Printable sign-in card: QR code to the mix page (and optionally one to join
+// the Wi-Fi). Nothing on it is saved on the device.
+const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawliteral(
+<style>
+.qcard { background:#fff; color:#111; border-radius:12px; padding:28px 24px; text-align:center; max-width:640px; margin:0 auto; }
+.qcard h1 { color:#111; font-size:2em; margin:0 0 6px; text-shadow:none; }
+.qcard p { color:#333; font-size:1.15em; margin:4px 0 14px; }
+.qrow { display:flex; gap:24px; justify-content:center; flex-wrap:wrap; }
+.qbox { flex:0 1 260px; }
+.qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
+.qbox b { display:block; font-size:1.1em; margin-top:6px; color:#111; }
+.qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
+@media print {
+  body { background:#fff !important; }
+  .noprint, .nav-bar, #lostBanner { display:none !important; }
+  .container { padding:0 !important; max-width:none !important; }
+  .qcard { box-shadow:none; border:2px solid #000; margin-top:1cm; }
+}
+</style>
+<body><div class="container">
+  <div id="msg" class="status noprint"></div>
+  <div class="card noprint">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Sign-in card</h2>
+    <div class="form-group"><label for="addr">The code opens</label><select id="addr" onchange="draw()"></select>
+      <p class="hint">The name works on most phones. Pick the number if some Android phones can't open it; then reserve that address for the device in the router so it doesn't change.</p></div>
+    <div class="form-group"><label for="ttl">Heading</label><input type="text" id="ttl" maxlength="40" value="Monitor mix" oninput="draw()"></div>
+    <div class="form-group"><label for="sub">Line under it</label><input type="text" id="sub" maxlength="80" value="Scan, pick your name and sign in." oninput="draw()"></div>
+    <h3 class="sub">Wi-Fi code (optional)</h3>
+    <p class="hint">A second code that joins the phone to the network the musicians use. Leave the name blank for none. Not saved anywhere.</p>
+    <div class="form-group"><label for="wssid">Network name</label><input type="text" id="wssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()"></div>
+    <div class="form-group"><label for="wpass">Wi-Fi password</label><input type="text" id="wpass" maxlength="63" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()">
+      <label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" id="wshow" checked onchange="draw()" style="width:22px;height:22px;flex:none">Print the password under the code</label></div>
+    <button class="touch-button" onclick="print()">Print</button>
+  </div>
+  <div class="qcard">
+    <h1 id="cTtl"></h1>
+    <p id="cSub"></p>
+    <div class="qrow">
+      <div class="qbox" id="wBox" style="display:none"><img id="wImg" alt=""><b>1. Join the Wi-Fi</b><span id="wTxt"></span></div>
+      <div class="qbox"><img id="mImg" alt=""><b id="mLbl">Open the mix page</b><span id="mTxt"></span></div>
+    </div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const qr=t=>'/api/qr.svg?t='+encodeURIComponent(t);
+const wesc=t=>t.replace(/([\;,:"])/g,'\\$1');
+let tm;
+function draw(){
+  clearTimeout(tm);
+  tm=setTimeout(()=>{
+    const url=$('addr').value;
+    $('cTtl').textContent=$('ttl').value; $('cSub').textContent=$('sub').value;
+    $('mImg').src=qr(url); $('mTxt').textContent=url;
+    const ss=$('wssid').value.trim(), pw=$('wpass').value;
+    $('wBox').style.display=ss?'':'none';
+    $('mLbl').textContent=(ss?'2. ':'')+'Open the mix page';
+    if(ss){
+      $('wImg').src=qr('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
+      $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
+    }
+  },250);
+}
+(async()=>{
+  let host='m400-mix', ip='';
+  try{ const s=await (await fetch('/api/status')).json(); host=s.host; ip=s.ip; }catch(e){}
+  const opts=['http://'+host+'.local/'].concat(ip?['http://'+ip+'/']:[]);
+  $('addr').innerHTML=opts.map(o=>`<option>${o}</option>`).join('');
+  draw();
+})();
+</script></body></html>)rawliteral";
+
 const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
@@ -1276,6 +1352,22 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <button class="touch-button" onclick="saveAccent()">Save colour</button>
       <button class="touch-button secondary" onclick="resetAccent()">Default</button>
     </div>
+    <h3 class="sub">Home-screen icon</h3>
+    <div class="row" style="gap:14px;align-items:center">
+      <img id="iconNow" src="/icon-180.png" alt="" style="width:72px;height:72px;border-radius:16px;flex:none">
+      <canvas id="iconNew" width="512" height="512" style="width:72px;height:72px;border-radius:16px;flex:none;display:none"></canvas>
+      <p class="hint" id="iconHint" style="margin:0">Shown when a phone adds this page to its home screen.</p>
+    </div>
+    <div class="form-group" style="margin-top:10px">
+      <input type="file" id="iconFile" accept="image/*" onchange="pickIcon()">
+      <p class="hint">Any square-ish picture; it's cropped to a square. Transparent parts get the colour below on iPhones.</p>
+    </div>
+    <div class="status-item"><span>Background</span>
+      <input type="color" id="iconBg" value="#ffffff" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="drawIcon()"></div>
+    <div class="btn-row" style="margin-top:10px">
+      <button class="touch-button" id="iconSave" onclick="saveIcon()" disabled>Save icon</button>
+      <button class="touch-button secondary" onclick="defaultIcon()">Default icon</button>
+    </div>
   </div>
   <div class="card" id="device">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Device</h2>
@@ -1319,6 +1411,45 @@ function pickAccent(){ $('accentHex').value=$('accent').value; previewAccent(); 
 function typeAccent(){
   let v=$('accentHex').value.trim(); if(v&&v[0]!='#') v='#'+v;
   if(/^#[0-9a-f]{6}$/i.test(v)){ $('accent').value=v.toLowerCase(); previewAccent(); }
+}
+let iconImg=null;
+function pickIcon(){
+  const f=$('iconFile').files[0]; if(!f) return;
+  const img=new Image();
+  img.onload=()=>{ iconImg=img; drawIcon(); $('iconSave').disabled=false; };
+  img.onerror=()=>msg('That file isn\'t a picture this browser can read.',false);
+  img.src=URL.createObjectURL(f);
+}
+function iconTo(size,bg){
+  const c=document.createElement('canvas'); c.width=c.height=size;
+  const g=c.getContext('2d');
+  if(bg){ g.fillStyle=$('iconBg').value; g.fillRect(0,0,size,size); }
+  const s=Math.min(iconImg.width,iconImg.height);
+  g.drawImage(iconImg,(iconImg.width-s)/2,(iconImg.height-s)/2,s,s,0,0,size,size);
+  return c;
+}
+function drawIcon(){
+  if(!iconImg) return;
+  const c=$('iconNew'), g=c.getContext('2d');
+  g.clearRect(0,0,512,512); g.drawImage(iconTo(512,true),0,0);
+  c.style.display=''; $('iconNow').style.display='none';
+  $('iconHint').textContent='New icon (not saved yet).';
+}
+async function saveIcon(){
+  const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
+  const fd=new FormData();
+  fd.append('icon-512',await blob(iconTo(512,false)),'icon-512.png');
+  fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
+  const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
+  if(!r.ok){ msg(await r.text(),false); return; }
+  msg('Icon saved. Phones pick it up when the page is added to the home screen again.',true);
+  $('iconNow').src='/icon-180.png?'+Date.now(); $('iconNow').style.display=''; $('iconNew').style.display='none';
+  $('iconHint').textContent='Shown when a phone adds this page to its home screen.'; $('iconSave').disabled=true;
+}
+async function defaultIcon(){
+  const r=await post('/api/settings/icon/default',{});
+  msg(r.ok?'Back to the built-in icon.':r.text,r.ok);
+  $('iconNow').src='/icon-180.png?'+Date.now(); $('iconNow').style.display=''; $('iconNew').style.display='none';
 }
 async function loadAccent(){ try{ const u=await (await fetch('/api/settings/ui')).json(); accentDefault=u.default; $('accent').value=u.accent; $('accentHex').value=u.accent; }catch(e){} }
 async function saveAccent(){

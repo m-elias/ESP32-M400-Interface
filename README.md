@@ -64,6 +64,13 @@ either): the musician presses Recall. About 12 phones can have the page open
 at once (a limit of the ESP32's network stack); phones let go when their
 screen locks.
 
+**On the phone's home screen:** "Add to Home Screen" (iPhone: Share menu;
+Android: browser menu) opens the page full screen with its own icon. The icon
+can be replaced in Settings > Appearance.
+
+**Sign-in card:** Users > "Print a sign-in card" prints a QR code that opens
+the mix page, plus an optional one that joins the phone to the Wi-Fi.
+
 ### Admin
 
 Sign in as admin (set on first start). Tabs:
