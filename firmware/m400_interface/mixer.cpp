@@ -547,7 +547,11 @@ void begin() {
 void loop() {
   std::lock_guard<std::mutex> lk(mtx);
   const uint32_t now = millis();
-  if (S.simulated) sim::loop(S.baud, S.simLatencyMs, S.simDropPct, S.simBusyPct, S.simActivityS);
+  if (S.simulated) {
+    uint16_t open = 0;                                   // auxes some page has open
+    for (auto &v : s_view) if (v.id && v.aux) open |= 1 << (v.aux - 1);
+    sim::loop(S.baud, S.simLatencyMs, S.simDropPct, S.simBusyPct, S.simActivityS, open, S.shown, S.shownCount);
+  }
   readPort();
 
   if (s_xoff && now - s_xoffAt > XOFF_MAX_MS) {

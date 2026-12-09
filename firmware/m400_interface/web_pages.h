@@ -1423,7 +1423,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <div class="form-group"><label for="simLatency">Extra reply delay (ms)</label><input type="number" id="simLatency" min="0" max="2000" step="1" inputmode="numeric"></div>
     <div class="form-group"><label for="simDrop">Commands never answered (%)</label><input type="number" id="simDrop" min="0" max="100" step="5" inputmode="numeric"></div>
     <div class="form-group"><label for="simBusy">Commands answered "busy" (%)</label><input type="number" id="simBusy" min="0" max="100" step="5" inputmode="numeric"></div>
-    <div class="form-group"><label for="simActivity">Someone at the console moves a fader every (s, 0 = never)</label><input type="number" id="simActivity" min="0" max="3600" step="5" inputmode="numeric"></div>
+    <div class="form-group"><label for="simActivity">Someone at the console moves a fader every (s, 0 = never)</label><input type="number" id="simActivity" min="0" max="3600" step="1" inputmode="numeric">
+      <p class="hint">Moves one channel's send by 3-12 dB, on a mix a page has open, so you can watch console changes arrive.</p></div>
     <button class="touch-button" onclick="saveSim()">Save simulator</button>
   </div>
   </div>

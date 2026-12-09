@@ -213,7 +213,8 @@ int read() {
   return b;
 }
 
-void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, uint16_t activityS) {
+void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, uint16_t activityS,
+          uint16_t openAuxes, const uint8_t *shown, int shownCount) {
   s_baud = baud >= 1200 ? baud : 115200;
   s_latency = latencyMs; s_drop = dropPct; s_busy = busyPct;
   const uint32_t now = millis();
@@ -228,10 +229,16 @@ void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, u
   // Someone at the console
   if (activityS && now - s_lastMove > activityS * 1000UL) {
     s_lastMove = now;
-    const int a = rnd() % 8, i = rnd() % 24;   // the IEM auxes and band channels
+    // On a mix someone is looking at, so the move shows up on a page.
+    int auxes[16], na = 0;
+    for (int k = 0; k < 16; k++) if (openAuxes >> k & 1) auxes[na++] = k;
+    const int a = na ? auxes[rnd() % na] : (int)(rnd() % 8);
+    const int i = shownCount > 0 ? shown[rnd() % shownCount] - 1 : (int)(rnd() % 24);
     int16_t &v = s_send[s_scene][i][a];
     int16_t base = v == mixer::LEVEL_INF ? -300 : v;
-    int16_t step = (int16_t)((rnd() % 121) - 60);  // +-6 dB
+    int16_t step = (int16_t)(30 + rnd() % 91);           // 3-12 dB, up or down
+    if (rnd() & 1) step = -step;
+    if (base + step > mixer::LEVEL_MAX || base + step < -600) step = -step;   // bounce off the ends
     v = (int16_t)constrain(base + step, (int)mixer::LEVEL_MIN, (int)mixer::LEVEL_MAX);
     Serial.printf("[%7.1fs] sim: console moved CH%d -> AUX%d to %s dB\r\n", now / 1000.0, i + 1, a + 1,
                   mixer::levelText(v).c_str());
