@@ -785,10 +785,10 @@ function parseDb(t){
 // scroll the page. Fader speed, remembered per browser in 'faderSpeed':
 //   0 Adaptive (default): follows how fast the finger moves. Slow moves go
 //              1/6 as far as the finger (fine trims), quick sweeps go all the way.
-//   8 Slow     the handle always moves 1/8 as far as the finger (an old 3 reads as 8).
+//   10 Slow    the handle always moves 1/10 as far as the finger (older 3 or 8 read as 10).
 // Moving your finger away from the fader while dragging slows it a further
 // 2, 4 or 8 times. Tap the value to type an exact level.
-function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===8||v===3?8:0; }
+function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===10||v===8||v===3?10:0; }
 // Handle travel per finger travel for Adaptive, from finger speed in px/ms:
 // 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
 function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
@@ -928,7 +928,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <div id="faders"></div>
     <div class="viewctl">
       <div><span class="hint">Fader speed</span>
-        <div class="seg" id="speed"><button data-s="0">Adaptive</button><button data-s="8">Slow</button></div></div>
+        <div class="seg" id="speed"><button data-s="0">Adaptive</button><button data-s="10">Slow</button></div></div>
       <div><span class="hint">Layout</span>
         <div class="seg" id="layout"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div></div>
     </div>
@@ -954,7 +954,7 @@ const pend={};                                          // fader moves waiting t
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
 const HOWTO={
   0:'Grab a round handle and slide it: slowly for small changes, quickly to go further.',
-  8:'Grab a round handle and slide it. It moves an eighth as far as your finger, for very fine changes.'};
+  10:'Grab a round handle and slide it. It moves a tenth as far as your finger, for very fine changes.'};
 function drawSpeed(){
   const v=faderSpeed();
   $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':'');
