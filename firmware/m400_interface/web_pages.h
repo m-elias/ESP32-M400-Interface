@@ -720,20 +720,27 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
     if(l){ const on=navPinned(); l.style.display=on?'':'none'; if(on){ if(!l.innerHTML) l.innerHTML='&nbsp;'; tick(); pinT=setInterval(tick,3000); } }
     document.dispatchEvent(new Event('pinchange'));
   }
-  function draw(role){
+  window.navPassword=()=>{ if(window.pwFromNav) pwFromNav(); else location.href='/'; };
+  function draw(role,name){
     if(role=='admin'){
       bar.innerHTML='<div class="tabs">'+TABS.map(t=>`<a href="${t[0]}"${t[0]==here?' class="on"':''}>`+
         `<span class="lg">${t[1]}</span><span class="sm">${t[2]}</span></a>`).join('')+'</div>'+
         '<div class="pinline" id="pinLine" style="display:none"></div>';
+    } else if(role=='user'){
+      // A musician: one slim bar, like the DMX Deck's operator bar.
+      bar.innerHTML='<div class="tabs op"><span class="opname">User: <b>'+esc(name||'')+'</b></span>'+
+        '<a href="#" onclick="navPassword();return false">Password</a>'+
+        '<a href="#" class="on" onclick="navSignOut();return false">Sign out</a></div>';
     } else { bar.innerHTML=''; bar.style.display='none'; return; }
     bar.style.display='';
     pin();
   }
-  let last=null; try{ last=localStorage.getItem('navRole'); }catch(e){}
-  if(last) draw(last);
+  let last=null, lastName=''; try{ last=localStorage.getItem('navRole'); lastName=localStorage.getItem('navName')||''; }catch(e){}
+  if(last) draw(last,lastName);
   fetch('/api/me').then(r=>r.json()).then(m=>{
-    try{ localStorage.setItem('navRole',m.role); }catch(e){}
-    if(m.role!==last) draw(m.role);
+    const name=m.user?m.user.name:'';
+    try{ localStorage.setItem('navRole',m.role); localStorage.setItem('navName',name); }catch(e){}
+    if(m.role!==last||name!==lastName) draw(m.role,name);
   }).catch(()=>{});
 })();
 )rawliteral";
@@ -778,10 +785,10 @@ function parseDb(t){
 // scroll the page. Fader speed, remembered per browser in 'faderSpeed':
 //   0 Adaptive (default): follows how fast the finger moves. Slow moves go
 //              1/6 as far as the finger (fine trims), quick sweeps go all the way.
-//   3 Slow     the handle always moves 1/3 as far as the finger.
+//   10 Slow    the handle always moves 1/10 as far as the finger (older 3 or 8 read as 10).
 // Moving your finger away from the fader while dragging slows it a further
 // 2, 4 or 8 times. Tap the value to type an exact level.
-function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===3?3:0; }
+function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return v===10||v===8||v===3?10:0; }
 // Handle travel per finger travel for Adaptive, from finger speed in px/ms:
 // 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
 function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
@@ -792,11 +799,14 @@ function Strips(box,bar,onChange,opt){
   let held=-1, layout='auto';
   try{ layout=localStorage.getItem('faderLayout')||'auto'; }catch(e){}
   function apply(){
-    const w=box.clientWidth, fit16=w>=16*50+15*4, fit8=w>=8*44+7*4;
-    const cols=!opt.rows&&(layout=='cols'||(layout=='auto'&&fit8));
-    box.className='strips '+(cols?'cols'+(fit16&&N>8?' c16':''):'rows')+(opt.cls?' '+opt.cls:'');
+    // Columns per row follow the M-400's 24-fader layers: 24 on wide screens, 12 on
+    // desktops and tablets, 8 on phones (so 1x24, 2x12 or 3x8).
+    const w=box.clientWidth, fits=n=>w>=n*44+(n-1)*4;
+    const cols=!opt.rows&&(layout=='cols'||(layout=='auto'&&fits(8)));
+    const n=N>12&&fits(24)?24:N>8&&w>=12*50+11*4?12:8;
+    box.className='strips '+(cols?'cols c'+n:'rows')+(opt.cls?' '+opt.cls:'');
     let k=40, g=52;
-    if(cols){ const n=fit16&&N>8?16:8, pitch=(w-(n-1)*4)/n; k=Math.max(22,Math.min(40,pitch-8)); g=Math.min(1.5*k,pitch); }
+    if(cols){ const pitch=(w-(n-1)*4)/n; k=Math.max(22,Math.min(40,pitch-8)); g=Math.min(1.5*k,pitch); }
     else { k=w<500?32:40; g=k+4; }
     box.style.setProperty('--k',k+'px'); box.style.setProperty('--g',g+'px');
     if(bar) bar.querySelectorAll('button').forEach(b=>b.className=b.dataset.l==layout?'on':'');
@@ -879,14 +889,9 @@ function Live(onMessage,onOpen){
 // The admin's Mix page (any aux) and a musician's page (their auxes, Save /
 // Recall, their password). Which one depends on who's signed in.
 const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
-<body><div class="container">
+<body><div class="container mixwide">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
-  <div class="card" id="meCard" style="display:none">
-    <div class="whoami"><b id="meName"></b>
-      <button class="touch-button secondary" id="pwBtn" style="flex:none;min-height:44px;padding:8px 14px" onclick="showPw(true)">Password</button>
-      <button class="touch-button secondary" style="flex:none;min-height:44px;padding:8px 14px" onclick="navSignOut()">Sign out</button></div>
-  </div>
   <div class="card" id="pwCard" style="display:none">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="pwTitle">Change your password</h2>
     <p class="hint" id="pwWhy"></p>
@@ -902,16 +907,9 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
   </div>
   <div id="mixArea">
   <div class="card">
-    <div class="mixbar">
-      <div class="form-group" style="margin:0;flex:1 1 220px">
-        <label for="aux">Mix</label>
-        <select id="aux" onchange="pick(+this.value)"></select>
-      </div>
-      <div class="seg" id="layout" style="flex:0 1 300px"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div>
-    </div>
-    <div class="mixbar" style="margin-top:10px;align-items:center">
-      <span class="hint" style="margin:0;flex:none">Fader speed</span>
-      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Adaptive</button><button data-s="3">Slow</button></div>
+    <div class="auxrow">
+      <label for="aux">Mix</label>
+      <select id="aux" onchange="pick(+this.value)"></select>
     </div>
     <p class="hint" id="scene"></p>
   </div>
@@ -919,18 +917,27 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <p>No mixes are set up for you yet. Ask the sound desk to tick the one your in-ear pack uses.</p>
   </div>
   <div id="faderArea">
+  <div class="card">
+    <div class="ftitlerow">
+      <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
+      <div class="quicksave" id="quickSave" style="display:none">
+        <button class="touch-button" onclick="saveMix()">Save</button>
+        <button class="touch-button secondary" id="recallBtn2" onclick="recallMix()">Recall</button></div>
+    </div>
+    <div class="master-card master-in"><div id="master"></div></div>
+    <div id="faders"></div>
+    <div class="viewctl">
+      <div><span class="hint">Fader speed</span>
+        <div class="seg" id="speed"><button data-s="0">Adaptive</button><button data-s="10">Slow</button></div></div>
+      <div><span class="hint">Layout</span>
+        <div class="seg" id="layout"><button data-l="auto">Auto</button><button data-l="rows">Rows</button><button data-l="cols">Columns</button></div></div>
+    </div>
+    <p class="hint" id="howTo" style="text-align:center"></p>
+  </div>
   <div class="card" id="savedCard" style="display:none">
     <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
       <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
     <p class="hint" id="savedInfo"></p>
-  </div>
-  <div class="card master-card">
-    <div id="master"></div>
-  </div>
-  <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
-    <div id="faders"></div>
-    <p class="hint" id="howTo"></p>
   </div>
   </div>
   </div>
@@ -947,7 +954,7 @@ const pend={};                                          // fader moves waiting t
 setInterval(()=>{ for(const k in pend){ live.send(pend[k]); delete pend[k]; } },40);
 const HOWTO={
   0:'Grab a round handle and slide it: slowly for small changes, quickly to go further.',
-  3:'Grab a round handle and slide it. It moves a third as far as your finger, for fine changes.'};
+  10:'Grab a round handle and slide it. It moves a tenth as far as your finger, for very fine changes.'};
 function drawSpeed(){
   const v=faderSpeed();
   $('speed').querySelectorAll('button').forEach(b=>b.className=+b.dataset.s==v?'on':'');
@@ -957,9 +964,12 @@ $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStora
 drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
-master.build([{num:'',name:'Mix level'}]);
+master.build([{num:'',name:'Master Output'}]);
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
+function auxShort(a){ const n=names&&(names.aux[a-1]||'').trim(); return n||'AUX '+a; }
+function setTitle(){ $('ftitle').textContent=auxLabel(aux);
+  const nm=$('master').querySelector('.nm'); if(nm) nm.textContent=auxShort(aux)+' Master Output'; }
 function canMix(){ return !me||!me.mustChange; }
 function fillAux(){
   const l=auxList();
@@ -974,13 +984,13 @@ function pick(a){
   for(let i=0;i<strips.count();i++) strips.set(i,null);
   master.set(0,null);
   if(canMix()) live.send('w:'+aux);
-  $('ftitle').textContent=auxLabel(aux);
+  setTitle();
 }
 function onNames(m){
   const rebuild=!names||names.shown.join()!==m.shown.join()||names.in.join()!==m.in.join();
   names=m; shown=m.shown;
   if(rebuild) strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch})));
-  if(ready) fillAux(); $('ftitle').textContent=auxLabel(aux);
+  if(ready) fillAux(); setTitle(); drawSaved();
   $('scene').textContent=m.scene>=0?'Scene '+String(m.scene).padStart(3,'0')+(m.sceneName?' · '+m.sceneName:''):'';
 }
 function onAux(m){
@@ -994,28 +1004,31 @@ function onLink(m){
   let t='', cls='';
   // Fixed text only (no names from the mixer), so innerHTML is safe here.
   if(m.state=='noreply'){ t='The mixer is not answering. Changes are not reaching it.'+(me?'':' <a href="/diag">Diagnostics</a>'); cls='error'; }
-  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer: changes go nowhere. <a href="/settings#link">Settings &gt; Mixer link</a>'; cls='warn-box'; }
+  else if(m.sim) { t=me?'Practice mode: not connected to the mixer.':'Simulated mixer, not the M-400. <a href="/settings#link">Change</a>'; cls='warn-box'; }
   b.innerHTML=t||'&nbsp;'; b.className='status '+(t?cls:'ghost');
 }
 // ---- the musician's own bits ----
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
-function drawMe(){
-  $('meCard').style.display=me?'':'none';
-  $('savedCard').style.display=me?'':'none';
+function drawSaved(){     // also redrawn when the aux names arrive
   if(!me) return;
-  $('meName').textContent=me.name;
   const s=me.saved;
   $('savedInfo').textContent=s?'Saved from '+auxLabel(s.aux)+(s.at?', '+when(s.at):'')+'. Recall puts it on the mix shown above.':
     'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
-  $('recallBtn').disabled=!s;
+  $('recallBtn').disabled=!s; $('recallBtn2').disabled=!s;
+}
+function drawMe(){
+  $('savedCard').style.display=me?'':'none';
+  $('quickSave').style.display=me?'':'none';
+  if(!me) return;
+  drawSaved();
   if(me.mustChange) showPw(true,true);
 }
+function pwFromNav(){ if(me&&!me.mustChange) showPw(true); }   // the bar's Password link
 function showPw(on,forced){
   $('pwCard').style.display=on?'':'none';
   $('mixArea').style.display=on&&forced?'none':'';
   $('curG').style.display=forced?'none':'';
   $('pwCancel').style.display=forced?'none':'';
-  $('pwBtn').style.display=on&&forced?'none':'';
   $('pwTitle').textContent=forced?'Choose your own password':'Change your password';
   $('pwWhy').textContent=forced?'Welcome, '+me.name+'! Pick a password only you know before you start.':'';
   ['cur','nw','nw2'].forEach(i=>$(i).value='');
@@ -1435,8 +1448,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   <div class="card-cols">
   <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Appearance</h2>
-    <div class="status-item"><span>Accent colour</span>
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Accent colour</h2>
+    <div class="status-item"><span>Colour</span>
       <input type="color" id="accent" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="pickAccent()"></div>
     <div class="form-group">
       <label for="accentHex">Hex code</label>
@@ -1447,7 +1460,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <button class="touch-button" onclick="saveAccent()">Save colour</button>
       <button class="touch-button secondary" onclick="resetAccent()">Default</button>
     </div>
-    <h3 class="sub">Home-screen icon</h3>
+  </div>
+  <div class="card">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Home-screen icon</h2>
     <div class="row" id="iconShapes" style="gap:14px;align-items:center;flex-wrap:wrap">
       <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:22%;flex:none">
       <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:34%;flex:none">

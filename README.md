@@ -113,7 +113,7 @@ the mix page, plus an optional one that joins the phone to the Wi-Fi, or
 saves the card as a picture.
 
 **Fader speed:** **Adaptive** (slow finger moves give fine changes, quick ones
-go far) or **Slow** (a third of the finger's travel). Each phone remembers its
+go far) or **Slow** (a tenth of the finger's travel). Each phone remembers its
 choice.
 
 ### Admin

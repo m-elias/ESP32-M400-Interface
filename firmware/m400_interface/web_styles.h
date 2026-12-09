@@ -387,13 +387,15 @@ input[type="range"]::-moz-range-thumb { width:40px; height:40px; border:0; backg
 .strips.rows .fader::before { left:0; right:0; top:calc(50% - 4px); height:8px; }
 .strips.rows .fader .fill { left:0; top:calc(50% - 4px); height:8px; width:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.rows .fader .knob { top:2px; left:calc((100% - var(--k)) * var(--f)); }
-.strips.cols { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:14px 4px; }  /* 2 rows of 8 */
-.strips.cols.c16 { grid-template-columns:repeat(16, minmax(0, 1fr)); }                       /* 1 row of 16 */
+.strips.cols { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:14px 4px; }  /* rows of 8 */
+.strips.cols.c12 { grid-template-columns:repeat(12, minmax(0, 1fr)); }                       /* 2 rows of 12 */
+.strips.cols.c24 { grid-template-columns:repeat(24, minmax(0, 1fr)); }                       /* 1 row of 24 */
+@media (min-width:1200px) { .container.mixwide { max-width:1440px; } }        /* room for 1x24 on the Mix page */
 .strips.cols .strip { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:.85em; min-width:0; }
 .strips.cols .strip .lbl { width:100%; text-align:center; font-size:clamp(.7em, calc(var(--k) / 3.2), 1em); }
 .strips.cols .strip .lbl .nm { height:2.3em; }                             /* same height so faders line up */
 .strips.cols .fader { width:calc(var(--k) + 4px); height:clamp(140px, 30vh, 220px); }
-.strips.cols.c16 .fader { height:220px; }
+.strips.cols.c12 .fader, .strips.cols.c24 .fader { height:220px; }
 .strips.cols .fader::before { top:0; bottom:0; left:calc(50% - 4px); width:8px; }
 .strips.cols .fader .fill { left:calc(50% - 4px); width:8px; bottom:0; height:calc(var(--k) / 2 + (100% - var(--k)) * var(--f)); }
 .strips.cols .fader .knob { left:2px; bottom:calc((100% - var(--k)) * var(--f)); }
@@ -551,7 +553,8 @@ select { padding-right:48px; cursor:pointer;
 @media (min-width:900px) { .tabbar .tabs a { font-size:18px; font-weight:600; padding:12px 4px; } }
 /* Operator bar: same look as the tabs */
 .tabbar .tabs.op { border:1px solid #3a4658; padding:0; }
-.tabbar .tabs.op span { flex:1; padding:11px 14px; background:#1a2230; text-align:left; }
+.tabbar .tabs.op .opname b { font-weight:600; color:#e2e6ec; }
+.tabbar .tabs.op span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; padding:11px 14px; background:#1a2230; text-align:left; }
 .tabbar .tabs.op a { flex:none; padding:11px 18px; text-decoration:none; border-left:1px solid #3a4658; }
 .banner-slot { margin:0 0 15px; height:42px; }   /* fixed: a banner can never move the cards */
 .banner-slot .status { height:42px; box-sizing:border-box; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -565,7 +568,13 @@ select { padding-right:48px; cursor:pointer;
 /* ---- M-400 pages ---- */
 .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .mixbar { display:flex; flex-wrap:wrap; gap:12px 16px; align-items:flex-end; }
-.master-card .strips.rows .strip .lbl { width:84px; }
+/* Fader speed and layout, under the faders: side by side, stacked on phones */
+.viewctl { display:flex; flex-wrap:wrap; justify-content:center; gap:12px 28px; margin-top:16px; }
+.viewctl > div { display:flex; flex-direction:column; align-items:center; gap:6px; flex:0 1 300px; }
+.viewctl .hint { margin:0; }
+.viewctl .seg { width:100%; }
+.master-card .strips.rows .strip .lbl { width:150px; }
+.master-in { padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #2d3848; }   /* master inside the fader card */
 .strips.master .fill, .strips.master .knob { background:#d68910; }
 .strip.unknown .knob { background:#5b6678; }
 .strip.unknown .fill { opacity:0; }
@@ -599,4 +608,23 @@ h3.sub { font-size:16px; margin:14px 0 4px; color:#93a0b3; font-weight:600; }
 .log .d3, .log .d3 .a { color:#ff8a7a; }
 .log .poll { opacity:.6; }
 .btn-row a.touch-button { text-decoration:none; }
+/* Musician bar: smaller buttons so more of the name shows (after the .op rules above) */
+.tabbar .tabs.op a { font-size:15px; }
+@media (max-width:420px) { .tabbar .tabs.op a { padding:11px 11px; } .tabbar .tabs.op span { padding:11px 10px; } }
+/* Mix page: label beside the mix list; Save / Recall beside the fader card title */
+.auxrow { display:flex; align-items:center; justify-content:center; gap:12px; }
+.auxrow label { margin:0; flex:none; font-weight:600; }
+.auxrow select { flex:0 1 auto; width:auto; min-width:0; max-width:100%; margin:0; padding-right:44px; }  /* as wide as the longest name */
+#scene { text-align:center; }
+.ftitlerow { display:flex; align-items:center; gap:10px; border-bottom:1px solid #2d3848; margin-bottom:12px; }
+.ftitlerow h2 { flex:1; min-width:0; border:0 !important; margin:0; padding:10px 0; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.quicksave { display:flex; gap:6px; flex:none; }
+.quicksave .touch-button { min-height:38px; padding:6px 12px; font-size:15px; width:auto; margin:0; }
+/* phones: master label on its own line so the fader gets the full width */
+@media (max-width:600px) {
+  .strips.master.rows .strip { flex-wrap:wrap; row-gap:4px; }
+  .master-card .strips.rows .strip .lbl { width:100%; }
+  .strips.master .lbl .num { display:none; }
+}
 )rawliteral";
+
