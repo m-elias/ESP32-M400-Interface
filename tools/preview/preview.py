@@ -93,7 +93,7 @@ def handle(route):
         cells = "".join(f"<rect x='{x}' y='{y}' width='1' height='1'/>" for y in range(25) for x in range(25)
                         if (x * 7 + y * 13 + x * y) % 3 == 0 or (x < 7 and y < 7) or (x > 17 and y < 7) or (x < 7 and y > 17))
         return route.fulfill(status=200, content_type="image/svg+xml",
-                             body=f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 33 33'><rect x='-4' y='-4' width='33' height='33' fill='#fff'/>{cells}</svg>")
+                             body=f"<svg xmlns='http://www.w3.org/2000/svg' width='264' height='264' viewBox='-4 -4 33 33'><rect x='-4' y='-4' width='33' height='33' fill='#fff'/>{cells}</svg>")
     if path.startswith("/icon-"):
         return route.fulfill(status=200, content_type="image/png", body=(HERE / "../../build/icon.png").read_bytes() if (HERE / "../../build/icon.png").exists() else b"")
     if path == "/theme.css":

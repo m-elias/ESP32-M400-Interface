@@ -1109,7 +1109,10 @@ const loadImg=src=>new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i
 async function qrPng(text){
   // Give the SVG a size: without one, Firefox treats it as 300x150 and the
   // square code comes out squashed.
-  const svg=(await (await fetch(qr(text))).text()).replace('<svg ',"<svg width='600' height='600' ");
+  // (The device sets one too; replace it rather than adding a second, which
+  // makes the SVG invalid.)
+  const svg=(await (await fetch(qr(text))).text()).replace(/<svg[^>]*>/,
+    t=>t.replace(/\s(width|height)=(['"])[^'"]*\2/g,'').replace('<svg',"<svg width='600' height='600'"));
   const img=await loadImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
   const c=document.createElement('canvas'); c.width=c.height=600;
   const g=c.getContext('2d'); g.imageSmoothingEnabled=false; g.drawImage(img,0,0,600,600);
