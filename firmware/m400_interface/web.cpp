@@ -132,7 +132,7 @@ static void redirectToPortal(AsyncWebServerRequest *r) {
 enum class Need { Public, User, Admin };   // User = a musician or the admin
 
 static Need needFor(const String &url) {
-  if (url == "/theme.css" || url == "/restore.js" || url == "/manifest.json" || url.startsWith("/icon-") ||
+  if (url == "/theme.css" || url == "/restore.js" || url == "/manifest.json" || url.startsWith("/icon-") || url.startsWith("/tab-") ||
       url == "/favicon.ico") return Need::Public;
   if (url.startsWith("/api/")) {
     if (url == "/api/me" || url == "/api/setup" || url == "/api/setup/restore" || url == "/api/logout" ||
@@ -495,7 +495,15 @@ static void addPhoneRoutes() {
   server.on("/icon-512.jpg", HTTP_GET, [](AsyncWebServerRequest *r) {
     if (customIcon()) sendIcon(r, "/icon-512.jpg", nullptr, 0); else r->redirect("/icon-512.png");
   });
-  server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
+  // Browser tabs: the small built-in note (a custom icon is for home screens).
+  auto tab = [](AsyncWebServerRequest *r, const uint8_t *d, size_t n) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "image/png", d, n);
+    res->addHeader("Cache-Control", "max-age=86400");
+    r->send(res);
+  };
+  server.on("/tab-32.png", HTTP_GET, [tab](AsyncWebServerRequest *r) { tab(r, TAB_32, TAB_32_LEN); });
+  server.on("/tab-48.png", HTTP_GET, [tab](AsyncWebServerRequest *r) { tab(r, TAB_48, TAB_48_LEN); });
+  server.on("/favicon.ico", HTTP_GET, [tab](AsyncWebServerRequest *r) { tab(r, TAB_32, TAB_32_LEN); });
   server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest *r) {
     AsyncWebServerResponse *res = r->beginResponse(200, "application/manifest+json", manifestJson());
     res->addHeader("Cache-Control", "no-cache");
