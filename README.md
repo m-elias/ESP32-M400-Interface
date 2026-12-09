@@ -76,7 +76,7 @@ USB-to-serial adapter (the LilyGO downloader board plugs onto the 6-pin
 download header: RX, TX, IO0, EN, GND, 3V3). After that, update from the
 web page's **Update** tab with the `-ota.bin` file.
 
-**First start:** the device is called `monitors` (`http://monitors.local/`).
+**First start:** the device is called `soundboard` (`http://soundboard.local/`).
 On Ethernet it gets an address from the router (also printed on the serial
 log). With no network it opens a Wi-Fi hotspot `M400-Mix-XXXX` after about
 10 s; join it and the setup page opens. Set the admin password there, or
@@ -167,7 +167,7 @@ tried on the bench without the mixer.
   router gives the same IP on either and the `.local` name keeps working after
   a switch. Measured: about 5 s from pulling the cable to back on Wi-Fi, about
   2 s from plugging it in to back on Ethernet.
-- **A freshly flashed board is called `monitors`**, not any other name you
+- **A freshly flashed board is called `soundboard`**, not any other name you
   gave your device. Find it by that name, in the router, on the serial log, or
   through its hotspot. Update it to the current firmware **before** restoring
   a backup: an older firmware skips the parts it doesn't know (such as

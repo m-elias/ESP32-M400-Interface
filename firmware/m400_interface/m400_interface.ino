@@ -8,7 +8,7 @@
 // Stage 1 test plan (no mixer needed: Settings > Mixer link > Simulated):
 //  1. Flash the -usb.bin over the downloader. With an Ethernet cable in, the
 //     serial log shows "eth: got IP" and the page answers at that address and
-//     http://monitors.local/ . Every page leads to "Create the admin password".
+//     http://soundboard.local/ . Every page leads to "Create the admin password".
 //  2. No cable: after ~6 s the open hotspot "M400-Mix-XXXX" appears; join it,
 //     set the admin password, then Network > join Wi-Fi. Plug the cable in:
 //     the device switches to Ethernet (the Wi-Fi station stops).

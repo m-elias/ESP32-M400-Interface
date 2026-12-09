@@ -1182,7 +1182,7 @@ async function saveCard(){
   const a=document.createElement('a'); a.download='sign-in-card.png'; a.href=out.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
 }
 (async()=>{
-  let host='monitors', ip='';
+  let host='soundboard', ip='';
   try{ const s=await (await fetch('/api/status')).json(); host=s.host; ip=s.ip; }catch(e){}
   const opts=['http://'+host+'.local/'].concat(ip?['http://'+ip+'/']:[]);
   $('addr').innerHTML=opts.map(o=>`<option>${o}</option>`).join('');
