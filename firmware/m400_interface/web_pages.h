@@ -562,7 +562,8 @@ load(); setInterval(load,5000);
 // ---- musicians ----
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 let auxNames=[], mus=[], open=-1;
-function auxLabel(a){ const n=auxNames[a-1]; return 'AUX '+a+(n?' · '+n:''); }
+// The M-400's aux name alone (e.g. IEM1 L); the number only for unnamed auxes.
+function auxLabel(a){ const n=(auxNames[a-1]||'').trim(); return n||'AUX '+a; }
 function auxTicks(box,sel){
   box.innerHTML=Array.from({length:16},(_,k)=>{const a=k+1,on=sel.includes(a);
     return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;}).join('');
