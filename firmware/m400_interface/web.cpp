@@ -383,7 +383,10 @@ static void addAppearanceRoutes() {
 
 // ---- home-screen icon, app manifest, QR codes, sign-in card --------------------
 // The default icons are built in; Settings > Appearance can replace them with
-// one picture (the browser makes 192 and 180 px PNGs), kept in LittleFS. Only
+// one picture (the browser makes 192 and 180 px PNGs), kept in LittleFS. The
+// icons are also offered as "maskable": phones cut them to their own shape
+// (circle, squircle...), so the picture should keep its subject in the middle
+// 80% (the Settings preview shows the shapes). Only
 // small sizes: the file system is 128 kB, and a 512 px PNG from a browser
 // canvas can nearly fill it.
 
@@ -411,11 +414,13 @@ static String manifestJson() {
   if (customIcon())
     return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
                   "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
-                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
+                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"any\"},"
+                  "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"maskable\"}]}");
   return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
                 "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
                 "{\"src\":\"/icon-192.png?v=" + String(s_iconVer) + "\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
-                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\"}]}");
+                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\"},"
+                "{\"src\":\"/icon-512.png?v=" + String(s_iconVer) + "\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"maskable\"}]}");
 }
 
 // QR code as SVG. One code at a time (the encoder reports through a callback).

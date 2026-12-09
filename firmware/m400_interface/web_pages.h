@@ -1372,14 +1372,15 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <button class="touch-button secondary" onclick="resetAccent()">Default</button>
     </div>
     <h3 class="sub">Home-screen icon</h3>
-    <div class="row" style="gap:14px;align-items:center">
-      <img id="iconNow" src="/icon-180.png" alt="" style="width:72px;height:72px;border-radius:16px;flex:none">
-      <canvas id="iconNew" width="512" height="512" style="width:72px;height:72px;border-radius:16px;flex:none;display:none"></canvas>
-      <p class="hint" id="iconHint" style="margin:0">Shown when a phone adds this page to its home screen.</p>
+    <div class="row" id="iconShapes" style="gap:14px;align-items:center;flex-wrap:wrap">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:22%;flex:none">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:34%;flex:none">
+      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:50%;flex:none">
     </div>
+    <p class="hint" id="iconHint">Shown when a phone adds this page to its home screen. Phones cut it to their own shape (as above), so keep what matters in the middle.</p>
     <div class="form-group" style="margin-top:10px">
       <input type="file" id="iconFile" accept="image/*" onchange="pickIcon()">
-      <p class="hint">Any square-ish picture; it's cropped to a square. Transparent parts get the colour below on iPhones.</p>
+      <p class="hint">Any square-ish picture; it's cropped to a square. Fill the whole square with a background (transparent parts get the colour below) and keep the subject inside the middle 80%.</p>
     </div>
     <div class="status-item"><span>Background</span>
       <input type="color" id="iconBg" value="#ffffff" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="drawIcon()"></div>
@@ -1447,12 +1448,13 @@ function iconTo(size,bg){
   g.drawImage(iconImg,(iconImg.width-s)/2,(iconImg.height-s)/2,s,s,0,0,size,size);
   return c;
 }
+function showIcon(url,note){
+  $('iconShapes').querySelectorAll('img').forEach(i=>i.src=url);
+  $('iconHint').textContent=note;
+}
 function drawIcon(){
   if(!iconImg) return;
-  const c=$('iconNew'), g=c.getContext('2d');
-  g.clearRect(0,0,512,512); g.drawImage(iconTo(512,true),0,0);
-  c.style.display=''; $('iconNow').style.display='none';
-  $('iconHint').textContent='New icon (not saved yet).';
+  showIcon(iconTo(192,true).toDataURL(),'New icon (not saved yet), as round, squircle and rounded-square phones would cut it.');
 }
 async function saveIcon(){
   const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
@@ -1462,13 +1464,12 @@ async function saveIcon(){
   const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
   if(!r.ok){ msg(await r.text(),false); return; }
   msg('Icon saved. Phones pick it up when the page is added to the home screen again.',true);
-  $('iconNow').src='/icon-180.png?'+Date.now(); $('iconNow').style.display=''; $('iconNew').style.display='none';
-  $('iconHint').textContent='Shown when a phone adds this page to its home screen.'; $('iconSave').disabled=true;
+  showIcon('/icon-192.png?'+Date.now(),'Saved. Phones cut it to their own shape (as above).'); $('iconSave').disabled=true;
 }
 async function defaultIcon(){
   const r=await post('/api/settings/icon/default',{});
   msg(r.ok?'Back to the built-in icon.':r.text,r.ok);
-  $('iconNow').src='/icon-180.png?'+Date.now(); $('iconNow').style.display=''; $('iconNew').style.display='none';
+  showIcon('/icon-192.png?'+Date.now(),'Built-in icon.');
 }
 async function loadAccent(){ try{ const u=await (await fetch('/api/settings/ui')).json(); accentDefault=u.default; $('accent').value=u.accent; $('accentHex').value=u.accent; }catch(e){} }
 async function saveAccent(){
