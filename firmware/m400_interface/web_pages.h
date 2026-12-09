@@ -1457,7 +1457,7 @@ function drawIcon(){
 async function saveIcon(){
   const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
   const fd=new FormData();
-  fd.append('icon-512',await blob(iconTo(512,false)),'icon-512.png');
+  fd.append('icon-192',await blob(iconTo(192,true)),'icon-192.png');
   fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
   const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
   if(!r.ok){ msg(await r.text(),false); return; }

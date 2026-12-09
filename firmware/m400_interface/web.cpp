@@ -383,13 +383,16 @@ static void addAppearanceRoutes() {
 
 // ---- home-screen icon, app manifest, QR codes, sign-in card --------------------
 // The default icons are built in; Settings > Appearance can replace them with
-// one picture (the browser makes the 512 and 180 px PNGs), kept in LittleFS.
+// one picture (the browser makes 192 and 180 px PNGs), kept in LittleFS. Only
+// small sizes: the file system is 128 kB, and a 512 px PNG from a browser
+// canvas can nearly fill it.
 
 static bool s_fs = false;
 static String s_iconErr;
 static File s_iconFile;
 
-static bool customIcon() { return s_fs && LittleFS.exists("/icon-512.png") && LittleFS.exists("/icon-180.png"); }
+static bool customIcon() { return s_fs && LittleFS.exists("/icon-192.png") && LittleFS.exists("/icon-180.png"); }
+static AsyncWebServerRequest *s_iconReq = nullptr;   // the upload in progress
 
 static void sendIcon(AsyncWebServerRequest *r, const char *file, const uint8_t *def, size_t len) {
   AsyncWebServerResponse *res = s_fs && customIcon()
@@ -400,6 +403,10 @@ static void sendIcon(AsyncWebServerRequest *r, const char *file, const uint8_t *
 }
 
 static String manifestJson() {
+  if (customIcon())
+    return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
+                  "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
+                  "{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"}]}");
   return String("{\"name\":\"" APP_NAME "\",\"short_name\":\"Monitor Mix\",\"start_url\":\"/\",\"display\":\"standalone\","
                 "\"background_color\":\"#111827\",\"theme_color\":\"#111827\",\"icons\":["
                 "{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\"},"
@@ -441,8 +448,8 @@ static void addPhoneRoutes() {
   s_fs = LittleFS.begin(true);
   if (!s_fs) Serial.println("LittleFS not available: custom icon off");
   server.on("/icon-180.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
-  server.on("/icon-192.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-512.png", ICON_192, ICON_192_LEN); });
-  server.on("/icon-512.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-512.png", ICON_512, ICON_512_LEN); });
+  server.on("/icon-192.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-192.png", ICON_192, ICON_192_LEN); });
+  server.on("/icon-512.png", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-192.png", ICON_512, ICON_512_LEN); });
   server.on("/favicon.ico", HTTP_GET, [](AsyncWebServerRequest *r) { sendIcon(r, "/icon-180.png", ICON_180, ICON_180_LEN); });
   server.on("/manifest.json", HTTP_GET, [](AsyncWebServerRequest *r) {
     AsyncWebServerResponse *res = r->beginResponse(200, "application/manifest+json", manifestJson());
@@ -458,30 +465,42 @@ static void addPhoneRoutes() {
   });
   server.on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", CARD_PAGE, false); });
   server.on("/api/settings/icon", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, String("{\"custom\":") + (customIcon() ? "true" : "false") + ",\"fs\":" + (s_fs ? "true" : "false") + "}");
+    sendJson(r, String("{\"custom\":") + (customIcon() ? "true" : "false") + ",\"fs\":" + (s_fs ? "true" : "false") +
+                ",\"total\":" + String(s_fs ? LittleFS.totalBytes() : 0) + ",\"used\":" + String(s_fs ? LittleFS.usedBytes() : 0) + "}");
   });
   server.on("/api/settings/icon/default", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (s_fs) { LittleFS.remove("/icon-512.png"); LittleFS.remove("/icon-180.png"); }
+    if (s_fs) { LittleFS.remove("/icon-192.png"); LittleFS.remove("/icon-180.png"); LittleFS.remove("/icon-512.png"); }
     r->send(200, "text/plain", "ok");
   });
-  // Upload: two files, icon-512.png and icon-180.png, in one form.
+  // Upload: two files, icon-192.png and icon-180.png, in one form. The old
+  // icon is removed first, so a failed upload leaves the built-in one.
   server.on("/api/settings/icon", HTTP_POST,
     [](AsyncWebServerRequest *r) {
-      if (s_iconErr.length()) r->send(400, "text/plain", s_iconErr);
+      s_iconReq = nullptr;
+      if (s_iconFile) s_iconFile.close();
+      if (s_iconErr.length()) {
+        if (s_fs) { LittleFS.remove("/icon-192.png"); LittleFS.remove("/icon-180.png"); }
+        r->send(400, "text/plain", s_iconErr);
+      }
       else if (!customIcon()) r->send(400, "text/plain", "Both icon sizes are needed.");
       else r->send(200, "text/plain", "ok");
     },
     [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
-      if (index == 0) {
-        if (s_iconFile) s_iconFile.close();
+      if (r != s_iconReq) {                          // first file of a new upload
+        s_iconReq = r;
         s_iconErr = "";
         if (auth::roleOf(r) != auth::Role::Admin) s_iconErr = "Admin sign-in needed.";
         else if (!s_fs) s_iconErr = "No room for files on this device.";
-        else if (filename != "icon-512.png" && filename != "icon-180.png") s_iconErr = "Unexpected file " + filename;
-        else if (!(s_iconFile = LittleFS.open("/" + filename, "w"))) s_iconErr = "Couldn't save " + filename;
+        else for (const char *f : {"/icon-192.png", "/icon-180.png", "/icon-512.png"}) LittleFS.remove(f);
       }
-      if (s_iconErr.length()) return;
-      if (index + len > 100 * 1024) { s_iconErr = "That picture is too big (100 kB most)."; s_iconFile.close(); LittleFS.remove("/" + filename); return; }
+      if (s_iconErr.length()) return;                // the rest of a failed upload is ignored
+      if (index == 0) {
+        if (s_iconFile) s_iconFile.close();
+        if (filename != "icon-192.png" && filename != "icon-180.png") s_iconErr = "Unexpected file " + filename;
+        else if (!(s_iconFile = LittleFS.open("/" + filename, "w"))) s_iconErr = "Couldn't save " + filename;
+        if (s_iconErr.length()) return;
+      }
+      if (index + len > 48 * 1024) { s_iconErr = "That picture makes too big a file. Try a simpler picture."; s_iconFile.close(); LittleFS.remove("/" + filename); return; }
       if (len && s_iconFile.write(data, len) != len) { s_iconErr = "Ran out of room saving " + filename; s_iconFile.close(); LittleFS.remove("/" + filename); return; }
       if (final) s_iconFile.close();
     });
