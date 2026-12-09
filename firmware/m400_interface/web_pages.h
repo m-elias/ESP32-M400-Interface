@@ -1514,7 +1514,10 @@ function drawIcon(){
 async function saveIcon(){
   const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
   const fd=new FormData();
-  fd.append('icon-192',await blob(iconTo(192,true)),'icon-192.png');
+  // Android wants a large icon; JPEG keeps it small (the device has 128 kB for files).
+  let big=null;
+  for(const q of [0.92,0.85,0.75,0.6]){ big=await new Promise(res=>iconTo(512,true).toBlob(res,'image/jpeg',q)); if(big.size<64*1024) break; }
+  fd.append('icon-512',big,'icon-512.jpg');
   fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
   const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
   if(!r.ok){ msg(await r.text(),false); return; }
