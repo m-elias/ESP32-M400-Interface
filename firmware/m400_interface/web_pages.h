@@ -1081,7 +1081,9 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
     <div class="form-group"><label for="wssid">Network name</label><input type="text" id="wssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()"></div>
     <div class="form-group"><label for="wpass">Wi-Fi password</label><input type="text" id="wpass" maxlength="63" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()">
       <label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" id="wshow" checked onchange="draw()" style="width:22px;height:22px;flex:none">Print the password under the code</label></div>
-    <button class="touch-button" onclick="print()">Print</button>
+    <div class="btn-row"><button class="touch-button" onclick="print()">Print</button>
+      <button class="touch-button secondary" onclick="saveCard()">Save as picture</button></div>
+    <p class="hint">Save as picture makes a PNG of the card, for sending or for your photos. A long press on a code also saves it as a picture.</p>
   </div>
   <div class="qcard">
     <h1 id="cTtl"></h1>
@@ -1096,21 +1098,62 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 const $=id=>document.getElementById(id);
 const qr=t=>'/api/qr.svg?t='+encodeURIComponent(t);
 const wesc=t=>t.replace(/([\;,:"])/g,'\\$1');
-let tm;
+// The device draws codes as SVG; turn them into PNG pictures in the browser,
+// since photo apps can't show SVG files.
+const loadImg=src=>new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=src; });
+async function qrPng(text){
+  const svg=await (await fetch(qr(text))).text();
+  const img=await loadImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
+  const c=document.createElement('canvas'); c.width=c.height=600;
+  const g=c.getContext('2d'); g.imageSmoothingEnabled=false; g.drawImage(img,0,0,600,600);
+  return c;
+}
+let tm, codes={m:null,w:null};
 function draw(){
   clearTimeout(tm);
-  tm=setTimeout(()=>{
+  tm=setTimeout(async()=>{
     const url=$('addr').value;
     $('cTtl').textContent=$('ttl').value; $('cSub').textContent=$('sub').value;
-    $('mImg').src=qr(url); $('mTxt').textContent=url;
+    $('mTxt').textContent=url;
     const ss=$('wssid').value.trim(), pw=$('wpass').value;
     $('wBox').style.display=ss?'':'none';
     $('mLbl').textContent=(ss?'2. ':'')+'Open the mix page';
-    if(ss){
-      $('wImg').src=qr('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
-      $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
-    }
+    try{
+      codes.m=await qrPng(url); $('mImg').src=codes.m.toDataURL('image/png');
+      if(ss){
+        codes.w=await qrPng('WIFI:T:'+(pw?'WPA':'nopass')+';S:'+wesc(ss)+';'+(pw?'P:'+wesc(pw)+';':'')+';');
+        $('wImg').src=codes.w.toDataURL('image/png');
+        $('wTxt').textContent=ss+($('wshow').checked&&pw?' · '+pw:'');
+      } else codes.w=null;
+    }catch(e){ $('msg').textContent='Couldn\'t make the code.'; $('msg').className='status error'; $('msg').style.display='block'; }
   },250);
+}
+// The whole card as one PNG.
+function wrapText(g,t,x,y,maxW,lh){
+  const words=t.split(' '); let line='';
+  for(const w of words){ const tryL=line?line+' '+w:w; if(g.measureText(tryL).width>maxW&&line){ g.fillText(line,x,y); y+=lh; line=w; } else line=tryL; }
+  if(line){ g.fillText(line,x,y); y+=lh; }
+  return y;
+}
+async function saveCard(){
+  if(!codes.m) return;
+  const boxes=[codes.w?{c:codes.w,l:'1. Join the Wi-Fi',t:$('wTxt').textContent}:null,{c:codes.m,l:$('mLbl').textContent,t:$('mTxt').textContent}].filter(Boolean);
+  const Q=520, gap=60, W=Math.max(800,boxes.length*Q+(boxes.length+1)*gap), c=document.createElement('canvas');
+  c.width=W; c.height=Q+420;
+  const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  g.fillStyle='#111'; g.textAlign='center'; g.textBaseline='top';
+  g.font='bold 64px system-ui,sans-serif'; let y=wrapText(g,$('ttl').value,W/2,50,W-80,74);
+  g.fillStyle='#333'; g.font='38px system-ui,sans-serif'; y=wrapText(g,$('sub').value,W/2,y+8,W-80,48)+24;
+  boxes.forEach((b,i)=>{
+    const x=gap+i*(Q+gap)+(W-(boxes.length*Q+(boxes.length+1)*gap))/2;
+    g.imageSmoothingEnabled=false; g.drawImage(b.c,x,y,Q,Q);
+    g.fillStyle='#111'; g.font='bold 36px system-ui,sans-serif'; g.fillText(b.l,x+Q/2,y+Q+14);
+    g.fillStyle='#444'; g.font='30px system-ui,sans-serif'; wrapText(g,b.t,x+Q/2,y+Q+60,Q,36);
+  });
+  // trim to what was drawn
+  const out=document.createElement('canvas'); out.width=W; out.height=y+Q+150;
+  out.getContext('2d').drawImage(c,0,0);
+  const a=document.createElement('a'); a.download='sign-in-card.png'; a.href=out.toDataURL('image/png'); document.body.appendChild(a); a.click(); a.remove();
 }
 (async()=>{
   let host='m400-mix', ip='';
