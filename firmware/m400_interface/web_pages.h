@@ -683,6 +683,14 @@ async function restoreBackup(f,ui){
 
 // Tab bar on every page and the optional pinned connection line (per browser).
 const char NAV_JS[] PROGMEM = R"rawliteral(
+// Point the page's icon links at the current icon version (from the manifest),
+// so a browser that kept an old icon picks up a changed one for "Add to Home
+// screen" (Firefox uses these links rather than the manifest).
+fetch('/manifest.json').then(r=>r.json()).then(m=>{
+  const v=((m.icons&&m.icons[0]&&m.icons[0].src)||'').split('?v=')[1]; if(!v) return;
+  document.querySelectorAll("link[rel='icon'],link[rel='apple-touch-icon']").forEach(l=>{
+    l.href=l.getAttribute('href').split('?')[0]+'?v='+v; });
+}).catch(()=>{});
 // ESP32-M400-Interface tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
@@ -872,7 +880,7 @@ function Live(onMessage,onOpen){
 
 // The admin's Mix page (any aux) and a musician's page (their auxes, Save /
 // Recall, their password). Which one depends on who's signed in.
-const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
+const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
 <body><div class="container">
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
