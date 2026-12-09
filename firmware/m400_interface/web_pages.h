@@ -494,7 +494,7 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
   <div id="msg" class="status"></div>
   <div class="card" id="musCard">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Musicians <span class="hint" id="musCount"></span></h2>
-    <p class="hint">Each musician signs in with their name and sees only the mixes ticked for them. A new musician's password is their name; they choose their own the first time they sign in. Tap a name to change it.</p>
+    <p class="hint">Each musician signs in with their name and sees only the mixes ticked for them. A new musician's password is their name; they choose their own the first time they sign in. Tap a musician to edit them.</p>
     <div id="musList"></div>
     <h3 class="sub">Add a musician</h3>
     <div class="form-group"><label for="addName">Name (as it shows on the sign-in list)</label>
@@ -574,7 +574,7 @@ function drawMus(){
     const badges=(u.on?'':'<span class="badge">Off</span>')+(u.must?'<span class="badge warn">New password needed</span>':'');
     const sub=(u.aux.length?u.aux.map(auxLabel).join(', '):'No mixes ticked')+
       (u.mix?' · saved mix from AUX '+u.mix.aux+(u.mix.at?' ('+when(u.mix.at)+')':''):'');
-    return `<div class="mus"><div class="mus-head" onclick="edit(${u.id})"><b>${esc(u.name)}</b>${badges}<span class="mus-sub">${esc(sub)}</span></div>`+
+    return `<div class="mus${open===u.id?' open':''}"><div class="mus-head" role="button" tabindex="0" onclick="edit(${u.id})"><b>${esc(u.name)}</b>${badges}<span class="mus-edit">${open===u.id?'Close':'Edit'}</span><span class="mus-sub">${esc(sub)}</span></div>`+
       (open===u.id?`<div class="mus-ed">
         <div class="form-group"><label>Name</label><input type="text" id="edName" maxlength="16" value="${esc(u.name)}" autocorrect="off" spellcheck="false"></div>
         <label class="row" style="justify-content:space-between;cursor:pointer;margin:6px 0"><span>Can sign in</span>
