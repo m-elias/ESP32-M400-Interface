@@ -582,7 +582,7 @@ function drawMus(){
         <label>Mixes they may use</label><div class="auxgrid" id="edAux"></div>
         <div class="btn-row"><button class="touch-button" onclick="saveMus(${u.id})">Save changes</button>
           <button class="touch-button secondary" onclick="resetMus(${u.id})">Reset password</button></div>
-        <div class="btn-row" style="margin-top:10px"><button class="touch-button secondary" onclick="signOutMus(${u.id})">Sign out their phones</button>
+        <div class="btn-row" style="margin-top:10px"><button class="touch-button secondary" onclick="signOutMus(${u.id})">Sign out</button>
           <button class="touch-button danger" onclick="delMus(${u.id})">Delete</button></div>
       </div>`:'')+'</div>';
   }).join('');
