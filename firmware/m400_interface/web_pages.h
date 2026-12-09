@@ -768,11 +768,17 @@ function parseDb(t){
 // Strips(box, layoutBar, onChange, opt) -> {build(labels), set(i,level), held(), count()}
 // labels: [{num, name}]. onChange(i, level) while a fader moves.
 // Like a physical fader: grab the round handle and slide it; touches elsewhere
-// scroll the page. The handle moves slower than the finger: fader speed
-// (Slow 1/3, Medium 1/2, Fast 1/1, remembered per browser in 'faderSpeed').
+// scroll the page. Fader speed, remembered per browser in 'faderSpeed':
+//   0 Smart  (default): follows how fast the finger moves. Slow moves go 1/6
+//            as far as the finger (fine trims), quick sweeps go all the way.
+//   3 Slow   the handle always moves 1/3 as far as the finger.
+//   1 Direct the handle stays under the finger.
 // Moving your finger away from the fader while dragging slows it a further
 // 2, 4 or 8 times. Tap the value to type an exact level.
-function faderSpeed(){ let v=3; try{ v=+localStorage.getItem('faderSpeed')||3; }catch(e){} return [1,2,3].includes(v)?v:3; }
+function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed'); v=t===null?0:+t; }catch(e){} return [0,1,3].includes(v)?v:0; }
+// Handle travel per finger travel for Smart, from finger speed in px/ms:
+// 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
+function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
 // Layout: rows (phone) or columns, Auto / Rows / Columns remembered per browser.
 function Strips(box,bar,onChange,opt){
   opt=opt||{};
@@ -823,14 +829,17 @@ function Strips(box,bar,onChange,opt){
     el.onpointerdown=e=>{
       if(!e.target.closest('.knob')) return;
       const cols=box.classList.contains('cols'), r=el.getBoundingClientRect();
-      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,speed:faderSpeed(),
+      d={id:e.pointerId,cols,x:e.clientX,y:e.clientY,p:pos[i]||0,speed:faderSpeed(),t:e.timeStamp,v:0,
          mid:cols?r.left+r.width/2:r.top+r.height/2, len:(cols?r.height:r.width)-el.querySelector('.knob').offsetWidth};
       numText=num.textContent; held=i; el.setPointerCapture(e.pointerId);
     };
     el.onpointermove=e=>{
       if(!d||e.pointerId!==d.id) return;
       const along=d.cols?d.y-e.clientY:e.clientX-d.x, g=gainFor((d.cols?e.clientX:e.clientY)-d.mid);
-      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g/d.speed)); d.x=e.clientX; d.y=e.clientY;
+      const dt=Math.max(1,e.timeStamp-d.t); d.t=e.timeStamp;
+      d.v=d.v*0.6+0.4*Math.abs(along)/dt;            // smoothed finger speed
+      const k=d.speed?1/d.speed:smartGain(d.v);
+      d.p=Math.max(0,Math.min(1000,d.p+along*1000/d.len/g*k)); d.x=e.clientX; d.y=e.clientY;
       num.textContent=g>1?'1/'+g+'×':numText;
       const l=posToDb(d.p);
       pos[i]=d.p;
@@ -896,7 +905,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
     </div>
     <div class="mixbar" style="margin-top:10px;align-items:center">
       <span class="hint" style="margin:0;flex:none">Fader speed</span>
-      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="3">Slow</button><button data-s="2">Medium</button><button data-s="1">Fast</button></div>
+      <div class="seg" id="speed" style="flex:0 1 300px"><button data-s="0">Smart</button><button data-s="3">Slow</button><button data-s="1">Direct</button></div>
     </div>
     <p class="hint" id="scene"></p>
   </div>
@@ -915,7 +924,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
     <div id="faders"></div>
-    <p class="hint">Grab a round handle and slide it. Move your finger away from the fader while sliding for finer control. Tap a level to type one.</p>
+    <p class="hint">Grab a round handle and slide it: slowly for small changes, quickly to go further. Move your finger away from the fader while sliding for even finer control. Tap a level to type one.</p>
   </div>
   </div>
   </div>
