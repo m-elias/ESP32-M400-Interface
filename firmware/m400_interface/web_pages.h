@@ -705,6 +705,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
         s.mode=='hotspot'&&!s.linked?`<b>Hotspot</b> ${esc(s.hotspot)} · ${esc(s.ip)}`:
         s.linked?`<span class="dot ${q}"></span><b>${esc(s.ssid)}</b> · ${s.rssi} dBm · ${esc(s.ip)}`:
         '<span class="dot bad"></span>Connecting…';
+      if(s.fw) l.innerHTML+=` <span class="pinfw">· ${esc(s.fw)}</span>`;
     }catch(e){ l.innerHTML='<span class="dot bad"></span>No answer'; }
   }
   function pin(){
