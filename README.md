@@ -57,7 +57,7 @@ TX = IO17 (`TXD`), RX = IO5 (`RXD`), 3V3, GND.
 Neither board has USB programming. Flash the `-usb.bin` image once with a
 USB-to-serial adapter (the LilyGO downloader board plugs onto the 6-pin
 download header: RX, TX, IO0, EN, GND, 3V3). After that, update from the
-web page's **Firmware** tab with the `-ota.bin` file.
+web page's **Update** tab with the `-ota.bin` file.
 
 **First start:** the device is called `m400-mix` (`http://m400-mix.local/`).
 On Ethernet it gets an address from the router (also printed on the serial
@@ -100,7 +100,7 @@ choice.
 
 ### Admin
 
-Sign in as admin (set on first start). Tabs (shorter names on phones):
+Sign in as admin (set on first start). Tabs (Diagnostics and Network are shortened on phones):
 
 - **Mix**: pick an AUX, move its channel faders and its level. Changes made at
   the console show up within about a second.
@@ -112,7 +112,7 @@ Sign in as admin (set on first start). Tabs (shorter names on phones):
   and busy replies, someone moving faders at the console), accent colour,
   home-screen icon, factory reset.
 - **Network**: Ethernet status, Wi-Fi fallback, device name.
-- **Firmware** (Update): update, switch back, backup / restore (including the
+- **Update**: firmware update, switch back, backup / restore (including the
   musicians and their saved mixes).
 - **Users**: musicians (add, rename, turn off, tick their auxes, reset
   password, sign out, delete; up to 24), the sign-in card, admin password,

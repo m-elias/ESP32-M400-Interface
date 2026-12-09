@@ -231,7 +231,7 @@ async function forget(){
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
 
-const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Firmware / Backup - " APP_NAME) R"rawliteral(
+const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update / Backup - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
 
@@ -692,7 +692,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
 // ESP32-M400-Interface tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
-              ['/network','Network','Net'],['/firmware','Firmware','Update'],['/users','Users','Users']];
+              ['/network','Network','Net'],['/firmware','Update','Update'],['/users','Users','Users']];
   const here=location.pathname;
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
