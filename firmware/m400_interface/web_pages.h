@@ -624,6 +624,9 @@ async function delMus(id){
   const r=await post('/api/users/delete',{id}); msg(r.ok?u.name+' deleted.':r.text,r.ok); open=-1; loadMus();
 }
 loadMus();
+// Keep the list current (e.g. a musician finishing their first sign-in), but
+// not while one is open for editing, so typing isn't wiped.
+setInterval(()=>{ if(open<0&&document.visibilityState=='visible') loadMus(); },5000);
 </script></body></html>)rawliteral";
 
 
