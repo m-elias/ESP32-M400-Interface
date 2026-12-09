@@ -1061,11 +1061,15 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
 .qbox img { width:100%; max-width:260px; display:block; margin:0 auto; }
 .qbox b { display:block; font-size:1.1em; margin-top:6px; color:#111; }
 .qbox span { display:block; color:#444; font-size:.95em; word-break:break-all; }
+/* Print only the card: no tabs, no status line, and no browser header/footer
+   (a zero page margin leaves no room for them; the body supplies the margin). */
+@page { margin:0; }
 @media print {
-  body { background:#fff !important; }
-  .noprint, .nav-bar, #lostBanner { display:none !important; }
-  .container { padding:0 !important; max-width:none !important; }
-  .qcard { box-shadow:none; border:2px solid #000; margin-top:1cm; }
+  html, body { background:#fff !important; }
+  body { padding:1.5cm !important; }
+  .noprint, .tabbar, #tabbar, #lostBanner { display:none !important; }
+  .container { padding:0 !important; margin:0 auto !important; max-width:none !important; }
+  .qcard { box-shadow:none; border:2px solid #000; margin:0 auto; break-inside:avoid; }
 }
 </style>
 <body><div class="container">
