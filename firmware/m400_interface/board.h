@@ -16,8 +16,10 @@
 #define ETH_PHY_MDIO_     18
 #define ETH_PHY_POWER_    5                       // PHY reset
 #define ETH_CLK_MODE_     ETH_CLOCK_GPIO17_OUT    // ESP32 makes the 50 MHz clock
-#define MIXER_TX_PIN      32                      // 2x8 header
-#define MIXER_RX_PIN      35                      // input-only pin: fine for RX
+// TX and RX sit side by side in row 3 of the 2x8 header, so a 2x6 plug over
+// rows 3-8 (the USB end) also takes GND and 3V3 from rows 7-8.
+#define MIXER_TX_PIN      32                      // 2x8 header, row 3, board-edge column
+#define MIXER_RX_PIN      16                      // 2x8 header, row 3, inner column
 #define BUTTON_PIN        0                       // BOOT button (free: the clock is on 17)
 
 #elif defined(BOARD_WT32_ETH01)

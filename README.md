@@ -30,7 +30,24 @@ starts at 115200 bps, 8N1, Xon/Xoff.
 | 3V3 | VCC |
 | GND | GND |
 | IO32 (TX) | TXD (TTL in) |
-| IO35 (RX) | RXD (TTL out) |
+| IO16 (RX) | RXD (TTL out) |
+
+Seen from the top with the corner mounting hole at the top right, the header
+runs down the right-hand edge, 8 rows of 2 (inner column | board-edge column):
+
+```
+row 1  IO36 | IO39
+row 2  IO34 | IO35
+row 3  IO16 | IO32   <- RX | TX
+row 4  IO33 | IO12
+row 5  IO4  | IO15
+row 6  IO2  | IO14
+row 7  3V3  | GND    <- VCC | GND
+row 8  3V3  | GND
+```
+
+Everything used is in rows 3–8, so one 2×6 female plug over rows 3–8 (the end
+nearest the USB-C connector) carries all four wires.
 
 If the mixer never answers, swap TX and RX (board labels vary).
 
