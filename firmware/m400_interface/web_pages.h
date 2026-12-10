@@ -1088,7 +1088,7 @@ const A2HS_STEPS={
   ios:['Tap the Share button (square with an arrow) in Safari.','Scroll down and tap <b>Add to Home Screen</b>.','Tap <b>Add</b>.'],
   samsung:['Tap the menu (☰) at the bottom.','Tap <b>Add page to</b>, then <b>Home screen</b>.','Tap <b>Add</b>.'],
   firefox:['Tap the menu (⋮).','Expand the menu to show more options.','Tap <b>Add app to Home screen</b>.','Tap <b>Add</b>.'],
-  chrome:['Tap the menu (⋮) at the top right.','Scroll down and tap <b>Install and create shortcut</b> (older Chrome: <b>Add to Home screen</b>).','Tap <b>Install</b> (or <b>Add</b>).'],
+  chrome:['Tap the menu (⋮) at the top right.','Scroll down and tap <b>Add to Home screen</b> (or <b>Install and create shortcut</b>).','If it asks, pick <b>Create shortcut</b>.','Tap <b>Add</b>.'],
   desktop:['On a phone or tablet, open this page and use the browser menu’s <b>Add to Home screen</b>.','On a computer, Chrome and Edge can add it from the menu (<b>Cast, save and share</b> › <b>Create shortcut</b> or <b>Apps</b> › <b>Install</b>).']};
 function a2hsKind(){ const u=navigator.userAgent;
   if(/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)) return 'ios';
