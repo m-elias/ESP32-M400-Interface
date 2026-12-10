@@ -1066,7 +1066,7 @@ async function recallMix(){
 async function loadMe(){
   try{
     const m=await (await fetch('/api/me')).json();
-    me=m.role=='user'?m.user:null;
+    me=m.role=='user'?m.user:null; tipOff=!!(m.role=='user'?m.user&&m.user.tipOff:m.tipOff);
     drawMe(); fillAux(); a2hsInit();
     if(link) onLink(link);
     ready=true;
@@ -1083,7 +1083,7 @@ const live=Live(m=>{
 },()=>{ if(ready&&canMix()&&auxList().includes(aux)) live.send('w:'+aux); });
 // "Add to home screen": a small banner (How / Dismiss) and a card with the steps at
 // the bottom. The browser's own install prompt needs HTTPS, so this explains the
-// steps. Dismiss hides the banner for good on this phone for this sign-in; the card stays.
+// steps. Dismiss hides the banner for that musician (or the admin) on every phone; the card stays.
 const A2HS_STEPS={
   ios:['Tap the Share button (square with an arrow) in Safari.','Scroll down and tap <b>Add to Home Screen</b>.','Tap <b>Add</b>.'],
   samsung:['Tap the menu (☰) at the bottom.','Tap <b>Add page to</b>, then <b>Home screen</b>.','Tap <b>Add</b>.'],
@@ -1097,15 +1097,14 @@ function a2hsKind(){ const u=navigator.userAgent;
   if(/Android/.test(u)) return 'chrome';
   return 'desktop'; }
 const fromIcon=()=>{ try{ return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true; }catch(e){ return false; } };
-const a2hsKey=()=>'a2hsDismissed:'+(me||'admin');
+let tipOff=false;   // kept on the device with the musician (or admin), so it follows them to every phone
 function a2hsInit(){
   const k=a2hsKind(), icon=fromIcon();
   $('homeLead').textContent=icon?'You opened this from the home-screen icon. To add it on another device:':
     'Put this page on your home screen to open your mix with one tap, like an app:';
   $('homeSteps').innerHTML=A2HS_STEPS[k].map(t=>'<li>'+t+'</li>').join('');
-  let off=false; try{ off=localStorage.getItem(a2hsKey())==='1'; }catch(e){}
-  $('a2hs').style.display=(off||icon||k=='desktop')?'none':''; }
-function a2hsDismiss(){ try{ localStorage.setItem(a2hsKey(),'1'); }catch(e){} $('a2hs').style.display='none'; }
+  $('a2hs').style.display=(tipOff||icon||k=='desktop')?'none':''; }
+function a2hsDismiss(){ tipOff=true; $('a2hs').style.display='none'; post('/api/me/hidetip',{}).catch(()=>{}); }
 loadMe();
 </script></body></html>)rawliteral";
 

@@ -11,7 +11,7 @@ namespace users {
 
 static_assert(MIX_CH == mixer::MAX_SHOWN, "saved mix holds one mix page");
 
-enum : uint8_t { F_USED = 1, F_ENABLED = 2, F_MUST_CHANGE = 4 };
+enum : uint8_t { F_USED = 1, F_ENABLED = 2, F_MUST_CHANGE = 4, F_TIP_OFF = 8 };   // TIP_OFF: home-screen banner dismissed
 
 struct SavedMix {
   uint32_t at;              // unix time (0 = clock wasn't set)
@@ -218,12 +218,19 @@ static String mixJson(const SavedMix &m) {   // mtx held
   return j + "]}";
 }
 
+void hideTip(int slot) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!inUse(slot) || (s_u[slot].flags & F_TIP_OFF)) return;
+  s_u[slot].flags |= F_TIP_OFF; save(slot);
+}
+
 String meJson(int slot) {
   std::lock_guard<std::mutex> lk(mtx);
   if (!inUse(slot)) return "{}";
   const User &u = s_u[slot];
   return "{\"name\":\"" + esc(u.name) + "\",\"mustChange\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") +
-         ",\"auxes\":" + auxList(u.auxes) + ",\"saved\":" + mixJson(u.mix) + "}";
+         ",\"auxes\":" + auxList(u.auxes) + ",\"saved\":" + mixJson(u.mix) +
+         ",\"tipOff\":" + String(u.flags & F_TIP_OFF ? "true" : "false") + "}";
 }
 
 // ---- admin ----------------------------------------------------------------------

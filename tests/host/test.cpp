@@ -151,6 +151,9 @@ int main() {
   CHECK(!users::saveMix(sam, 4).isEmpty(), "can't save someone else's aux");
   CHECK(users::saveMix(sam, 3).isEmpty(), "save");
   CHECK(has(users::meJson(sam), "\"aux\":3") && has(users::meJson(sam), "[2,\"-7.7\"]"), "saved: %s", users::meJson(sam).c_str());
+  CHECK(has(users::meJson(sam), "\"tipOff\":false"), "tip shown at first: %s", users::meJson(sam).c_str());
+  users::hideTip(sam);
+  CHECK(has(users::meJson(sam), "\"tipOff\":true") && has(users::meJson(sam), "\"aux\":3"), "tip hidden, mix kept: %s", users::meJson(sam).c_str());
   CHECK(users::update(sam, "Sam", true, (1 << 2) | (1 << 3)).isEmpty(), "allow AUX 4 too");
   CHECK(users::recallMix(sam, 4).isEmpty(), "recall onto AUX 4");
   run(1500);
