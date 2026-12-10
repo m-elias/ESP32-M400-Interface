@@ -890,6 +890,11 @@ function Live(onMessage,onOpen){
 // Recall, their password). Which one depends on who's signed in.
 const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
 <body><div class="container mixwide">
+  <div id="a2hs" class="a2hs" style="display:none">
+    <span class="a2hs-msg">Add to your home screen</span>
+    <button class="mini" onclick="$('homeCard').scrollIntoView({behavior:'smooth'})">How</button>
+    <button class="mini" onclick="a2hsDismiss()" aria-label="Dismiss">Dismiss</button>
+  </div>
   <div class="banner-slot"><div id="banner" class="status ghost">&nbsp;</div></div>
   <div id="msg" class="status"></div>
   <div class="card" id="pwCard" style="display:none">
@@ -938,6 +943,11 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
       <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
     <p class="hint" id="savedInfo"></p>
+  </div>
+  <div class="card" id="homeCard">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Home-screen icon</h2>
+    <p class="hint" id="homeLead">Put this page on your home screen to open your mix with one tap, like an app:</p>
+    <ol id="homeSteps" class="a2hs-steps"></ol>
   </div>
   </div>
   </div>
@@ -1057,7 +1067,7 @@ async function loadMe(){
   try{
     const m=await (await fetch('/api/me')).json();
     me=m.role=='user'?m.user:null;
-    drawMe(); fillAux();
+    drawMe(); fillAux(); a2hsInit();
     if(link) onLink(link);
     ready=true;
     // (Re)open the mix: also after a first-time password change, when the
@@ -1071,6 +1081,31 @@ const live=Live(m=>{
   else if(m.t=='err') msg(m.msg,false);
   else if(m.t=='full') msg('Too many phones have this page open right now. It keeps trying; closing it on a phone you\'re not using helps.',false);
 },()=>{ if(ready&&canMix()&&auxList().includes(aux)) live.send('w:'+aux); });
+// "Add to home screen": a small banner (How / Dismiss) and a card with the steps at
+// the bottom. The browser's own install prompt needs HTTPS, so this explains the
+// steps. Dismiss hides the banner for good on this phone for this sign-in; the card stays.
+const A2HS_STEPS={
+  ios:['Tap the Share button (square with an arrow) in Safari.','Scroll down and tap <b>Add to Home Screen</b>.','Tap <b>Add</b>.'],
+  samsung:['Tap the menu (☰) at the bottom.','Tap <b>Add page to</b>, then <b>Home screen</b>.','Tap <b>Add</b>.'],
+  firefox:['Tap the menu (⋮).','Tap <b>Add to Home screen</b> (or <b>Install</b>).','Tap <b>Add</b>.'],
+  chrome:['Tap the menu (⋮) at the top right.','Tap <b>Add to Home screen</b> (or <b>Install app</b>).','Tap <b>Add</b> (or <b>Install</b>).'],
+  desktop:['On a phone or tablet, open this page and use the browser menu’s <b>Add to Home screen</b>.','On a computer, Chrome and Edge can add it from the menu (<b>Cast, save and share</b> › <b>Create shortcut</b> or <b>Apps</b> › <b>Install</b>).']};
+function a2hsKind(){ const u=navigator.userAgent;
+  if(/iPhone|iPad|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)) return 'ios';
+  if(/SamsungBrowser/.test(u)) return 'samsung';
+  if(/Firefox|FxiOS/.test(u)&&/Android|Mobile/.test(u)) return 'firefox';
+  if(/Android/.test(u)) return 'chrome';
+  return 'desktop'; }
+const fromIcon=()=>{ try{ return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true; }catch(e){ return false; } };
+const a2hsKey=()=>'a2hsDismissed:'+(me||'admin');
+function a2hsInit(){
+  const k=a2hsKind(), icon=fromIcon();
+  $('homeLead').textContent=icon?'You opened this from the home-screen icon. To add it on another device:':
+    'Put this page on your home screen to open your mix with one tap, like an app:';
+  $('homeSteps').innerHTML=A2HS_STEPS[k].map(t=>'<li>'+t+'</li>').join('');
+  let off=false; try{ off=localStorage.getItem(a2hsKey())==='1'; }catch(e){}
+  $('a2hs').style.display=(off||icon||k=='desktop')?'none':''; }
+function a2hsDismiss(){ try{ localStorage.setItem(a2hsKey(),'1'); }catch(e){} $('a2hs').style.display='none'; }
 loadMe();
 </script></body></html>)rawliteral";
 

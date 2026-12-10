@@ -626,5 +626,10 @@ h3.sub { font-size:16px; margin:14px 0 4px; color:#93a0b3; font-weight:600; }
   .master-card .strips.rows .strip .lbl { width:100%; }
   .strips.master .lbl .num { display:none; }
 }
+/* "Add to home screen" reminder (Mix page, phones) */
+.a2hs { display:flex; align-items:center; gap:8px; margin:0 0 12px; padding:5px 6px 5px 12px; border-radius:10px; background:#1c2533; border:1px solid var(--accent); }
+.a2hs-msg { flex:1; min-width:0; font-size:14px; line-height:1.3; }
+.a2hs .mini { flex:none; }
+.a2hs-steps { margin:8px 0 4px; padding-left:22px; font-size:16px; line-height:1.55; }
 )rawliteral";
 
