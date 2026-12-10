@@ -6,9 +6,10 @@ Phone-friendly monitor mixing for a Roland M-400 V-Mixer over its RS-232C port.
 Musicians sign in on their own phone and adjust their in-ear / monitor (AUX)
 mix from a web page served by a small ESP32 board next to the mixer.
 
-**Status:** working on the bench with the built-in simulated mixer (musician
-sign-ins, mixes, saved mixes, phones, updates). First test on a real M-400
-still to come.
+**Status:** tested on a real M-400 (system version 2.321) at 115200 bps:
+names, AUX sends from the phones, console changes showing on the phones, and
+scene recalls all work, with replies in about 3–4 ms and no errors. Not yet
+used by a full band at once.
 
 ## Hardware
 
@@ -18,7 +19,7 @@ still to come.
 | LilyGO downloader board (CH340C) | Programmer for the LilyGO: "Option 2" on the [LilyGO product page](https://lilygo.cc/products/t-internet-poe). Any 3.3 V USB-to-serial adapter also works. |
 | [WT32-ETH01](https://en.wireless-tag.com/product-item-2.html) | Alternative board, same firmware (`wt32-eth01` build). Needs a 3.3 V USB-to-serial adapter to program. |
 | MAX3232 RS-232 to TTL module, DB9, 4-pin VCC/RXD/TXD/GND (e.g. [ProtoSupplies](https://protosupplies.com/product/max3232-ttl-to-rs-232-interface-module/)) | Generic module sold by many vendors. Powered from the board's **3.3 V** so its logic levels are safe for the ESP32. |
-| DB9 cable or adapter | To the M-400's rear RS-232C port: straight or null-modem (crossed), depending on the module (see below). |
+| DB9 cable | To the M-400's rear RS-232C port, which is **male**. With the module above (female DB9, transmits on pin 2) a **straight-through male-to-female DB9 extension** works, and lets the board and module sit in a box. Other modules may need a null-modem cable (see below). |
 
 On the M-400: set the rear **RS-232C/MIDI** switch to **RS-232C**. The mixer
 starts at 115200 bps, 8N1, Xon/Xoff.
