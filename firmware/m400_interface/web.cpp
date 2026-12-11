@@ -184,12 +184,15 @@ static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
   else redirect(r, "/login?next=" + url);
 }
 
+static Preferences uiPrefs;   // "ui": accent, icon version, admin's home-screen banner
+
 static String meJson(AsyncWebServerRequest *r) {
   const auth::Who who = auth::whoIs(r);
   String j = "{\"role\":\"" + String(auth::roleName(who.role)) + "\",";
   j += "\"adminSet\":" + String(auth::adminSet() ? "true" : "false") + ",";
   j += "\"button\":" + String(auth::hasButton() ? "true" : "false");
-  if (who.role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+  if (who.role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount()) +
+                                           ",\"tipOff\":" + String(uiPrefs.getBool("tipoff", false) ? "true" : "false");
   if (who.role == auth::Role::User) j += ",\"user\":" + users::meJson(who.user);
   return j + "}";
 }
@@ -377,7 +380,6 @@ static void addMixerRoutes() {
 
 // ---- appearance: accent colour (Settings > Appearance) ----------------------
 
-static Preferences uiPrefs;
 static String s_accent;                   // "" = default
 
 static bool validColour(const String &c) {
@@ -688,6 +690,12 @@ static void addUserRoutes() {
   server.on("/api/me/recall", HTTP_POST, [](AsyncWebServerRequest *r) {
     int slot; if (!asMusician(r, slot)) return;
     sendResult(r, users::recallMix(slot, intArg(r, "aux", 0)));
+  });
+  server.on("/api/me/hidetip", HTTP_POST, [](AsyncWebServerRequest *r) {   // musician or admin
+    const auth::Who who = auth::whoIs(r);
+    if (who.role == auth::Role::User) users::hideTip(who.user);
+    else if (who.role == auth::Role::Admin) uiPrefs.putBool("tipoff", true);
+    r->send(200, "text/plain", "OK");
   });
   // After the /api/me/... routes: a plain "/api/me" handler also matches "/api/me/...".
   server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, meJson(r)); });

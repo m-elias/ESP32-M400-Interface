@@ -112,7 +112,9 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path="/usr/bin/google-chrome")
         for label, vp, dpr in (("desktop", {"width": 1280, "height": 900}, 1), ("phone", {"width": 390, "height": 844}, 2)):
-            ctx = browser.new_context(viewport=vp, device_scale_factor=dpr)
+            ua = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0 Mobile Safari/537.36") if label == "phone" else None
+            ctx = browser.new_context(viewport=vp, device_scale_factor=dpr, **({"user_agent": ua} if ua else {}))
             ctx.route("http://m400-mix.local/**", handle)
             for name in pages:
                 page = ctx.new_page()

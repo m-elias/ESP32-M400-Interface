@@ -40,6 +40,7 @@ bool     allowed(int slot, int aux);     // also false if must change password
 // Change their own password. `current` is not needed while mustChange is set
 // (they've just signed in with the default).
 String   changePassword(int slot, const String &current, const String &next);
+void     hideTip(int slot);          // home-screen banner dismissed (kept with the musician)
 String   saveMix(int slot, int aux);     // from the mixer's current levels
 String   recallMix(int slot, int aux);   // writes the saved levels to `aux`
 String   meJson(int slot);               // {"name","mustChange","auxes":[..],"saved":{..}|null}
