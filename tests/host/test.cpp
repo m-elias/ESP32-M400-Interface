@@ -62,6 +62,13 @@ int main() {
   mixer::setAuxMaster(3, -45);
   run(1500);
   CHECK(mixer::auxMaster(3) == -45, "master -4.5: %d", mixer::auxMaster(3));
+  CHECK(has(mixer::auxJson(3), "\"mu\":0"), "mute read: %s", mixer::auxJson(3).c_str());
+  mixer::setAuxMute(3, true);
+  run(3000);   // MUC sent, then later polls read it back from the mixer
+  CHECK(has(mixer::auxJson(3), "\"mu\":1") && has(mixer::logText(), "MUC:AX3,1"), "mute stays on");
+  mixer::setAuxMute(3, false);
+  run(3000);
+  CHECK(has(mixer::auxJson(3), "\"mu\":0"), "unmuted");
 
   // ---- a fast fader drag: only the newest value matters, queue never overflows ----
   for (int k = 0; k < 300; k++) { mixer::setSend(2, 3, -400 + k); g_now++; if (k % 3 == 0) mixer::loop(); }

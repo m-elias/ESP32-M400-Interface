@@ -25,7 +25,7 @@ SHOWN = list(range(1, 25))
 LEVELS = [-35, -120, "INF", -200, -200, -150, -150, 0, -60, -45, -80, -80, -100, 25, -30, -30,
           "INF", "INF", "INF", -250, "INF", "INF", -180, None]
 NAMES = {"t": "names", "v": 3, "in": IN, "aux": AUX, "shown": SHOWN, "scene": 0, "sceneName": "SERVICE"}
-AUXMSG = {"t": "aux", "a": 1, "v": 9, "m": -30, "s": LEVELS}
+AUXMSG = {"t": "aux", "a": 1, "v": 9, "m": -30, "mu": int(os.environ.get("MUTE", "0")), "s": LEVELS}
 LINK = {"t": "link", "sim": SIM, "state": STATE, "version": "1.700,1.700,1.700" if STATE == "ok" else "",
         "lastOk": 120 if STATE == "ok" else 41000, "baud": 115200, "tx": 32, "rx": 35, "xoff": False,
         "scene": 0, "sceneName": "SERVICE", "queue": 0, "rate": 38.5, "names": 64,

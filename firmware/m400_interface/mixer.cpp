@@ -35,7 +35,8 @@ static Preferences prefs;
 static Settings    S;
 
 static int16_t  s_send[IN][AX], s_master[AX];
-static uint32_t s_wrSend[IN][AX], s_wrMaster[AX];    // when the device last changed it (millis, 0 = never)
+static int8_t   s_mute[AX];                            // aux master mute: -1 not read, 0 on, 1 muted
+static uint32_t s_wrSend[IN][AX], s_wrMaster[AX], s_wrMute[AX];    // when the device last changed it (millis, 0 = never)
 static char     s_inName[IN][7], s_auxName[AX][7];
 static uint32_t s_auxVer[AX + 1], s_namesVer = 1;
 static int      s_scene = -2;                         // -2 not read, -1 none recalled
@@ -343,8 +344,9 @@ static bool nextCommand(Cmd &c, uint32_t now) {
     if (s_pollAuxIdx >= na) { s_pollAuxIdx = 0; s_pollItem = 0; }
     const int aux = auxes[s_pollAuxIdx];
     if (s_pollItem < S.shownCount) snprintf(c.body, sizeof(c.body), "AXQ:I%d,AX%d", S.shown[s_pollItem], aux);
-    else snprintf(c.body, sizeof(c.body), "FDQ:AX%d", aux);
-    if (++s_pollItem > S.shownCount) { s_pollItem = 0; s_pollAuxIdx++; }
+    else if (s_pollItem == S.shownCount) snprintf(c.body, sizeof(c.body), "FDQ:AX%d", aux);
+    else snprintf(c.body, sizeof(c.body), "MUQ:AX%d", aux);
+    if (++s_pollItem > S.shownCount + 1) { s_pollItem = 0; s_pollAuxIdx++; }
     s_lastPoll = now;
     c.src = SrcPoll; return true;
   }
@@ -398,6 +400,12 @@ static void applyReply(const char *f) {
     if (!a || !parseLevel(p[1].c_str(), lv)) return;
     if ((int32_t)(s_wrMaster[a - 1] - s_sentAt) > 0) return;
     if (s_master[a - 1] != lv) { s_master[a - 1] = lv; s_auxVer[a]++; }
+  } else if (!strncmp(f, "MUS", 3) && n >= 2) {
+    const int a = auxNum(p[0]);
+    if (!a) return;
+    if ((int32_t)(s_wrMute[a - 1] - s_sentAt) > 0) return;
+    const int8_t m = p[1].toInt() ? 1 : 0;
+    if (s_mute[a - 1] != m) { s_mute[a - 1] = m; s_auxVer[a]++; }
   } else if (!strncmp(f, "CNS", 3) && n >= 2) {
     const int ch = chNum(p[0]), a = auxNum(p[0]);
     if (ch) setName(s_inName[ch - 1], p[1]);
@@ -449,6 +457,9 @@ static void finish(bool ok) {                 // mtx held: command done
     } else if (!strncmp(s_cur.body, "FDC:", 4)) {
       const char *c2 = strchr(s_cur.body + 4, ',');
       if (c2) { snprintf(q, sizeof(q), "FDQ:%.*s", (int)(c2 - s_cur.body - 4), s_cur.body + 4); qPush(q, SrcPoll, true); }
+    } else if (!strncmp(s_cur.body, "MUC:", 4)) {
+      const char *c2 = strchr(s_cur.body + 4, ',');
+      if (c2) { snprintf(q, sizeof(q), "MUQ:%.*s", (int)(c2 - s_cur.body - 4), s_cur.body + 4); qPush(q, SrcPoll, true); }
     }
   }
   s_busy = false;
@@ -533,7 +544,7 @@ static void readPort() {                      // mtx held
 
 void begin() {
   for (int i = 0; i < IN; i++) for (int a = 0; a < AX; a++) s_send[i][a] = LEVEL_UNKNOWN;
-  for (int a = 0; a < AX; a++) s_master[a] = LEVEL_UNKNOWN;
+  for (int a = 0; a < AX; a++) { s_master[a] = LEVEL_UNKNOWN; s_mute[a] = -1; }
   memset(s_inName, 0, sizeof(s_inName)); memset(s_auxName, 0, sizeof(s_auxName));
   memset(s_view, 0, sizeof(s_view)); memset(&s_st, 0, sizeof(s_st));
   loadSettings();
@@ -618,6 +629,15 @@ void setAuxMaster(int aux, int16_t level) {
   s_master[aux - 1] = level; s_wrMaster[aux - 1] = millis() | 1; s_auxVer[aux]++;
   char b[64]; int key = snprintf(b, sizeof(b), "FDC:AX%d", aux);
   snprintf(b + key, sizeof(b) - key, ",%s", levelText(level).c_str());
+  if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
+}
+
+void setAuxMute(int aux, bool muted) {
+  if (aux < 1 || aux > AX) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_mute[aux - 1] = muted; s_wrMute[aux - 1] = millis() | 1; s_auxVer[aux]++;
+  char b[24]; int key = snprintf(b, sizeof(b), "MUC:AX%d", aux);
+  snprintf(b + key, sizeof(b) - key, ",%d", muted ? 1 : 0);
   if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
 }
 
@@ -758,7 +778,8 @@ String namesJson() {
 String auxJson(int aux) {
   if (aux < 1 || aux > AX) return "null";
   std::lock_guard<std::mutex> lk(mtx);
-  String j = "{\"a\":" + String(aux) + ",\"v\":" + String(s_auxVer[aux]) + ",\"m\":" + lvJson(s_master[aux - 1]) + ",\"s\":[";
+  String j = "{\"a\":" + String(aux) + ",\"v\":" + String(s_auxVer[aux]) + ",\"m\":" + lvJson(s_master[aux - 1]) +
+             ",\"mu\":" + String((int)s_mute[aux - 1]) + ",\"s\":[";
   for (int i = 0; i < S.shownCount; i++) { if (i) j += ','; j += lvJson(s_send[S.shown[i] - 1][aux - 1]); }
   return j + "]}";
 }

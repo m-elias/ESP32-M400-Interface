@@ -975,6 +975,14 @@ drawSpeed();
 const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
 master.build([{num:'',name:'Master Output'}]);
+// Mute for the aux master (MUC), beside its fader; follows the console like the levels.
+let muted=-1;   // -1 not read yet, 0 on, 1 muted
+{ const b=document.createElement('button'); b.id='muteBtn'; b.className='mutebtn'; b.type='button';
+  b.onclick=()=>{ if(muted<0||!canMix()) return; muted=muted?0:1; live.send('u:'+aux+','+muted); drawMute(); };
+  $('master').querySelector('.strip').appendChild(b); }
+function drawMute(){ const b=$('muteBtn'); b.textContent=muted===1?'Muted':'Mute';
+  b.classList.toggle('on',muted===1); b.disabled=muted<0; $('master').parentNode.classList.toggle('muted',muted===1); }   // on the card: the strips' class is rewritten on layout
+drawMute();
 function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
 function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
 function auxShort(a){ const n=names&&(names.aux[a-1]||'').trim(); return n||'AUX '+a; }
@@ -992,7 +1000,7 @@ function fillAux(){
 function pick(a){
   aux=a; try{ localStorage.setItem('mixAux',a); }catch(e){}
   for(let i=0;i<strips.count();i++) strips.set(i,null);
-  master.set(0,null);
+  master.set(0,null); muted=-1; drawMute();
   if(canMix()) live.send('w:'+aux);
   setTitle();
 }
@@ -1007,6 +1015,7 @@ function onAux(m){
   if(m.a!==aux) return;
   m.s.forEach((l,i)=>strips.set(i,l));
   master.set(0,m.m);
+  if(m.mu!==undefined){ muted=m.mu; drawMute(); }
 }
 function onLink(m){
   link=m;

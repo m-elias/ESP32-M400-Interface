@@ -576,6 +576,12 @@ select { padding-right:48px; cursor:pointer;
 .master-card .strips.rows .strip .lbl { width:150px; }
 .master-in { padding-bottom:12px; margin-bottom:14px; border-bottom:1px solid #2d3848; }   /* master inside the fader card */
 .strips.master .fill, .strips.master .knob { background:#d68910; }
+.mutebtn { flex:none; min-width:76px; height:40px; margin-left:8px; padding:0 12px; border-radius:8px; border:1px solid #4a5568;
+  background:#2d3848; color:#e8edf3; font-size:15px; font-weight:600; cursor:pointer; }
+.mutebtn.on { background:#c0392b; border-color:#e74c3c; color:#fff; }
+.mutebtn:disabled { opacity:.5; cursor:default; }
+.master-card.muted .fill, .master-card.muted .knob { background:#6b7280; }   /* muted: fader greyed */
+.master-card.muted .v { color:#e74c3c; }
 .strip.unknown .knob { background:#5b6678; }
 .strip.unknown .fill { opacity:0; }
 .strip .v { cursor:pointer; }
