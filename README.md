@@ -105,7 +105,11 @@ screen locks.
 
 **On the phone's home screen:** "Add to Home Screen" (iPhone: Share menu;
 Android: browser menu) opens the page full screen with its own icon (above).
-The icon can be replaced in Settings > Appearance with any picture; phones cut
+The Mix page shows a small reminder (How / Dismiss; dismissing is remembered
+for that musician) and the steps for the phone's browser at the bottom. Add it
+**from the Mix page**: over plain HTTP, Chrome's shortcut opens whichever page
+it was added from (a shortcut saved on the sign-in page goes to Mix once
+signed in). The icon can be replaced in Settings > Home-screen icon with any picture; phones cut
 it to their own shape, so keep the subject inside the middle 80%. Browser tabs
 always show a small built-in music note instead.
 
