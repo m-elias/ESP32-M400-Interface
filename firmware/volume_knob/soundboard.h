@@ -16,7 +16,7 @@ enum class Conn : uint8_t {
   Up,            // connected and following the aux
   CantFind,      // soundboard address didn't answer
   BadLogin,      // name or password refused (message in Status::msg)
-  MustChange,    // the account needs its first password set from a phone
+  MustChange,    // the account needs a new password and the knob couldn't set it (message in Status::msg)
   NotAllowed,    // the account isn't allowed this aux
   Busy,          // too many pages open on the soundboard
 };
@@ -28,7 +28,7 @@ struct Status {
   int16_t level;         // aux master, tenths of a dB (or LEVEL_INF / LEVEL_UNKNOWN)
   int8_t muted;          // -1 not known yet, 0 on, 1 muted
   uint32_t upSince;      // millis() when the connection came up
-  char msg[64];          // for BadLogin / NotAllowed
+  char msg[64];          // for BadLogin / MustChange / NotAllowed
 };
 
 void begin();

@@ -74,6 +74,15 @@ static void saveSettings(AsyncWebServerRequest *r) {
   if (maxDb < -80 || maxDb > 10) { r->send(400, "text/plain", "Max level: -80 to +10 dB."); return; }
   const int bri = arg(r, "bri").toInt();
   if (bri < 5 || bri > 100) { r->send(400, "text/plain", "Brightness: 5 to 100 %."); return; }
+  {
+    const String upw = arg(r, "upw");
+    String who = arg(r, "user"); who.trim(); if (!who.length()) who = S.user;
+    if (upw.length()) {
+      if (upw.length() < 4 || upw.length() > 32) { r->send(400, "text/plain", "Account password: 4 to 32 letters and numbers."); return; }
+      for (char c : upw) if (!isalnum((unsigned char)c)) { r->send(400, "text/plain", "Account password: letters and numbers only."); return; }
+      if (upw.equalsIgnoreCase(who)) { r->send(400, "text/plain", "Account password: pick something other than the account name."); return; }
+    }
+  }
   String apw = arg(r, "apw");
   if (apw.length() && apw.length() < 4) { r->send(400, "text/plain", "Admin password: at least 4 characters."); return; }
 

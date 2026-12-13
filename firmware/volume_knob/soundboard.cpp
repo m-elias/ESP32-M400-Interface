@@ -30,7 +30,7 @@ const char *connText(Conn c) {
     case Conn::Up:         return "Connected";
     case Conn::CantFind:   return "Can't reach the soundboard";
     case Conn::BadLogin:   return "Sign-in refused";
-    case Conn::MustChange: return "Set the password from a phone";
+    case Conn::MustChange: return "Couldn't set the password";
     case Conn::NotAllowed: return "Mix not allowed";
     case Conn::Busy:       return "Soundboard busy";
   }
@@ -272,14 +272,33 @@ static void session() {
     code = http("POST", "/api/login", "name=" + urlEnc(S.user) + "&pw=" + urlEnc(S.userPw), body);
     if (code == 0) { setConn(Conn::CantFind); wait(5000); return; }
     if (code != 200 || !s_cookie.length()) {
-      body.trim();
-      setConn(Conn::BadLogin, body.substring(0, 60).c_str());
-      wait(60000);                    // slowly: the soundboard pauses a name after wrong passwords
-      return;
+      // A new or reset account's password is its name until it's changed: try that,
+      // then set the knob's own password on it (below).
+      String first;
+      s_cookie = "";
+      code = http("POST", "/api/login", "name=" + urlEnc(S.user) + "&pw=" + urlEnc(S.user), first);
+      if (code != 200 || !s_cookie.length()) {
+        body.trim();
+        setConn(Conn::BadLogin, body.substring(0, 60).c_str());
+        wait(60000);                  // slowly: the soundboard pauses a name after wrong passwords
+        return;
+      }
     }
     code = http("GET", "/api/me", "", body);
   }
-  if (body.indexOf("\"mustChange\":true") >= 0) { setConn(Conn::MustChange); wait(30000); return; }
+  if (body.indexOf("\"mustChange\":true") >= 0) {
+    // The account still has its first (or a reset) password: change it to the one in the knob's settings.
+    String res;
+    code = http("POST", "/api/me/password", "current=" + urlEnc(S.user) + "&next=" + urlEnc(S.userPw), res);
+    if (code != 200) {
+      res.trim();
+      setConn(Conn::MustChange, res.substring(0, 60).c_str());
+      wait(30000);
+      return;
+    }
+    Serial.println("link: set the account's password from the knob's settings");
+    code = http("GET", "/api/me", "", body);
+  }
 
   if (!wsOpen()) { s_cookie = ""; setConn(Conn::CantFind); wait(3000); return; }
   wsSend("w:" + String(S.aux));

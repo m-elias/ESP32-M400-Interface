@@ -35,8 +35,9 @@ on the knob is an extra limit.
 ## Setting up
 
 1. **On the soundboard** (Users page): add a musician, e.g. `Foyer`, allowed
-   only that AUX. Sign in with it once from a phone to set its password (the
-   first sign-in asks for a new one).
+   only that AUX. No need to sign in with it: the knob sets the account's
+   password to the one in its own settings the first time (and again after a
+   password reset on the Users page).
 2. **Flash the knob** with `volume_knob-elecrow-rotary-2in1-<version>-usb.bin`
    at `0x0` ([ESP Tool](https://espressif.github.io/esptool-js/) in Chrome or
    Edge, over the board's USB cable). Later updates: the `-ota.bin` on the
@@ -53,7 +54,9 @@ can. *Erase settings* on its page starts over.
 
 ## How it talks to the soundboard
 
-It signs in with `POST /api/login`, checks `/api/me`, opens the mix page's
+It signs in with `POST /api/login` (if its password is refused, it tries the
+account's name, which is the password of a new or reset account, and then sets
+its own with `/api/me/password`), checks `/api/me`, opens the mix page's
 websocket `/ws`, and sends `w:<aux>` to follow that mix. Level changes go out as
 `m:<aux>,<tenths of a dB>` (at most every 40 ms) and mutes as `u:<aux>,0|1`
 (needs the soundboard firmware with the aux mute). It reads `aux` messages for

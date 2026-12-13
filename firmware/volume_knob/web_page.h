@@ -46,7 +46,7 @@ progress{width:100%;margin-top:10px}
 <div><label for="aux">Mix (AUX)</label><select id="aux" name="aux"></select></div>
 </div>
 <label for="upw">Account password</label><input id="upw" name="upw" type="password" autocomplete="new-password">
-<p class="hint">The musician account on the soundboard, allowed only this mix. Sign in with it once from a phone first to set its password.</p>
+<p class="hint">The musician account on the soundboard, allowed only this mix. Choose a new password here (4–32 letters and numbers, not the name): when the account is new or its password was reset, the knob sets it to this one by itself.</p>
 <div class="two">
 <div><label for="max">Max level (dB)</label><input id="max" name="max" type="number" min="-80" max="10" step="0.5"></div>
 <div><label for="bri">Brightness (%)</label><input id="bri" name="bri" type="number" min="5" max="100" step="5"></div>
