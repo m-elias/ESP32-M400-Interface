@@ -179,22 +179,31 @@ tried on the bench without the mixer.
   home-screen shortcut and add it again. Firefox on Android has known bugs
   with home-screen icons; Chrome is more reliable.
 
+## Volume knob (optional)
+
+[`firmware/volume_knob`](firmware/volume_knob/README.md) turns an Elecrow
+CrowPanel 2.1" rotary display into a wall knob for one AUX master (for example
+a foyer or cry-room speaker feed): turn for the level, push to mute, and the
+screen follows the console. It signs in to this interface over Wi-Fi as a
+musician allowed only that mix.
+
 ## Building
 
 ```sh
 scripts/build.sh firmware/m400_interface lilygo-poe
 scripts/build.sh firmware/m400_interface wt32-eth01
+scripts/build.sh firmware/volume_knob elecrow-rotary-2in1
 ```
 
 Needs `arduino-cli` with the ESP32 core version in `scripts/core-version.txt`
-and the libraries in `scripts/libraries.txt`. GitHub Actions builds both boards
+and the libraries in `scripts/libraries.txt`. GitHub Actions builds every board
 on every push and pull request.
 
 `tests/host/run.sh` runs the mixer link, the simulator and the musician
 accounts on a PC (no ESP32) against a scripted serial line: names, polling,
 user changes, dropped and busy replies, console moves, scene recalls,
 Xon/Xoff, a silent mixer, sign-in and password rules, saved mixes, and
-backup import.
+backup import, plus the volume knob's level steps.
 
 `tools/preview/` renders the web pages with made-up data (see its README).
 

@@ -13,3 +13,6 @@ gcc -c -O1 -Istub -o out/noniso.o out/stdlib_noniso.c
 g++ -std=c++17 -O1 -g -Wall -Wno-unused-function -DBOARD_LILYGO_POE -Iout -Istub -I"$SKETCH" \
   -o out/test test.cpp out/WString.cpp stub/itoa.cpp "$SKETCH/mixer.cpp" "$SKETCH/sim.cpp" "$SKETCH/users.cpp" stub/auth_stub.cpp out/noniso.o
 out/test
+# The volume knob's level steps
+g++ -std=c++17 -O1 -Wall -I../../firmware/volume_knob -o out/knob_steps knob_steps_test.cpp
+out/knob_steps
