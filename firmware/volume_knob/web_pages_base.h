@@ -14,7 +14,8 @@
   "<!DOCTYPE html><html><head><meta charset='UTF-8'>" \
   "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" \
   "<meta name='theme-color' content='#111827'>" \
-  "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
+  "<title>" title "</title><script>if(!/^[0-9.]+$/.test(location.hostname))" \
+  "document.title=document.title.split(' - ')[0]+' - '+location.hostname.replace(/\\.local$/,'');</script><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
   "<script>var quietLost=false;" \
@@ -77,8 +78,8 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
   // Browser tab: "<page> - <device name>"
   const PAGE={'/login':'Sign in','/setup':'Setup'}; TABS.forEach(t=>PAGE[t[0]]=t[1]);
   const setTitle=n=>{ if(n&&PAGE[here]) document.title=PAGE[here]+' - '+n; };
-  if(!/^[0-9.]+$/.test(location.hostname)) setTitle(location.hostname.replace(/\.local$/,''));
-  else if(here!='/login'&&here!='/setup') fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)).catch(()=>{});
+  // (with a .local name, the page head already set it before the page showed)
+  if(/^[0-9.]+$/.test(location.hostname)&&here!='/login'&&here!='/setup') fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)).catch(()=>{});
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);
@@ -277,7 +278,7 @@ async function forget(){
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
 
-const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update / Backup - " APP_NAME) R"rawliteral(
+const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
 
