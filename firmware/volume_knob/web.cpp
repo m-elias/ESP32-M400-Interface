@@ -10,6 +10,9 @@
 #include <ESPAsyncWebServer.h>
 #include <WiFi.h>
 
+// v0.1.x checked uploads for this older marker: keep it in the image so they accept this firmware.
+extern "C" const char KNOB_OLD_FW_MARKER[] __attribute__((used)) = "M400VOLUMEKNOB=" FW_VERSION;
+
 namespace web {
 
 using settings::S;
@@ -396,7 +399,10 @@ void begin() {
   server.begin();
 }
 
-void loop() { ota::loop(true); }
+void loop() {
+  ota::loop(true);
+  if (millis() < 5) Serial.print(KNOB_OLD_FW_MARKER);   // never runs; keeps the marker in the image
+}
 
 void clearAdminPassword() {
   S.adminHash = "";
