@@ -7,5 +7,6 @@ namespace web {
 
 void begin();
 void loop();          // restarts after an update, confirms new firmware
+void clearAdminPassword();   // forgotten password: the pages ask for a new one
 
 }  // namespace web

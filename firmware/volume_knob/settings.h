@@ -10,7 +10,8 @@ struct Settings {
   String ssid, wifiPw;  // Wi-Fi network to join
   String host;          // the soundboard, e.g. soundboard.local or an IP address
   String user, userPw;  // musician account on the soundboard
-  String adminPw;       // protects this knob's web page ("" = not set yet)
+  String adminHash;     // admin password, salted SHA-256 ("" = not set yet: the pages ask for one)
+  String accent;        // web pages' accent colour ("" = default)
   uint8_t aux;          // 1..16
   int16_t maxLevel;     // tenths of a dB, -800..100
   uint8_t brightness;   // 5..100 %
@@ -23,5 +24,8 @@ extern Settings S;
 void begin();
 void save();
 void factoryReset();
+
+String hashPassword(const String &pw);            // new salt each time
+bool   passwordMatches(const String &pw, const String &hash);
 
 }  // namespace settings

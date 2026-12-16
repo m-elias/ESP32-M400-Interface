@@ -5,15 +5,18 @@
 //
 // Board: Elecrow CrowPanel 2.1" ESP32 rotary display (ESP32-S3R8, 480x480 round screen, knob + push).
 //
+//   Held at start  10 s clears the admin password of the knob's web pages.
+//
 //   Turn        the aux master level (1 dB per click near the top, bigger steps lower down,
 //               further when turned quickly); never above the Max level setting.
 //   Push        mute / unmute (on release). While muted, any turn also unmutes (level unchanged).
 //   Hold 2 s    brightness: turn to change, push to save (closes itself after 15 s).
 //   Screen      off while the M-400 (or the soundboard) isn't answering; a touch lights it briefly.
 //
-// First start: the screen shows the hotspot VolumeKnob-XXXX; join it and open 192.168.4.1 to set
-// the Wi-Fi network, the soundboard's address and the musician account (e.g. "Foyer", allowed
-// only the foyer's aux). Afterwards the page is at http://volume-knob.local/ .
+// First start: the screen shows the hotspot VolumeKnob-XXXX; join it and open 192.168.4.1: create
+// the admin password, join the Wi-Fi network (Network tab), then set the soundboard's address and
+// the musician account (Settings tab; e.g. "Foyer", allowed only the foyer's aux). Afterwards the
+// pages are at http://volume-knob.local/ .
 
 #include <Arduino.h>
 #include "config.h"
@@ -47,12 +50,41 @@ static void upperName(char *out, size_t n) {
   for (char *p = out; *p; p++) *p = toupper(*p);
 }
 
+// Forgotten admin password: hold the push while the knob starts and keep holding 10 s.
+static void clearPasswordIfHeld() {
+  uint32_t t0 = millis();
+  while (millis() - t0 < 300) { hw::loop(); delay(10); }      // let the button reading settle
+  if (!hw::buttonDown()) return;
+  ui::View v;
+  t0 = millis();
+  while (hw::buttonDown()) {
+    hw::loop();
+    const uint32_t held = millis() - t0;
+    memset(&v, 0, sizeof(v));
+    v.screen = ui::Screen::Message;
+    if (held >= 10000) {
+      strlcpy(v.title, "Password cleared", sizeof(v.title));
+      strlcpy(v.line1, "Let go. Open the knob's page", sizeof(v.line1));
+      strlcpy(v.line2, "to set a new admin password.", sizeof(v.line2));
+    } else {
+      strlcpy(v.title, "Keep holding", sizeof(v.title));
+      snprintf(v.line1, sizeof(v.line1), "%lu s to clear the admin password", (unsigned long)((10000 - held) / 1000 + 1));
+      strlcpy(v.line2, "Let go to cancel", sizeof(v.line2));
+    }
+    ui::draw(v);
+    hw::backlight(80);
+    if (held >= 10000 && settings::S.adminHash.length()) { web::clearAdminPassword(); Serial.println("admin password cleared"); }
+    delay(20);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.printf("\r\nVolume knob %s\r\n", FW_VERSION);
   settings::begin();
   hw::begin();
   ui::begin();
+  clearPasswordIfHeld();
   net::begin();
   soundboard::begin();
   web::begin();

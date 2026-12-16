@@ -41,16 +41,25 @@ on the knob is an extra limit.
 2. **Flash the knob** with `volume_knob-elecrow-rotary-2in1-<version>-usb.bin`
    at `0x0` ([ESP Tool](https://espressif.github.io/esptool-js/) in Chrome or
    Edge, over the board's USB cable). Later updates: the `-ota.bin` on the
-   knob's own page.
+   knob's Update page.
 3. **First start:** the screen shows the hotspot `VolumeKnob-XXXX`. Join it and
-   open `192.168.4.1`. Fill in the Wi-Fi network, the soundboard's address
-   (`soundboard.local`), the account name and password, the AUX, and an admin
-   password for the page. Save.
-4. The knob joins the network and shows the level. Its page is then at
-   `http://volume-knob.local/` (signed in as `admin` with that password).
+   open `192.168.4.1`:
+   - **create the admin password** (at least 8 characters),
+   - **Network** tab: *Scan for networks*, pick yours, *Save & connect*,
+   - **Settings** tab: the soundboard's address (`soundboard.local`), the
+     account name and a new password for it, and the AUX.
+4. The knob joins the network and shows the level. Its pages are then at
+   `http://volume-knob.local/`.
+
+The pages look and work like the soundboard's: **Knob** (level, mute, connection),
+**Settings** (soundboard link, max level, brightness, screen, knob direction,
+accent colour, admin password, restart, factory reset), **Network** (scan,
+join, device name, pin the connection line to the top) and **Update**
+(install, switch back to the previous version, backup and restore).
 
 If it can't join the Wi-Fi for 90 s, the setup hotspot opens again until it
-can. *Erase settings* on its page starts over.
+can. **Forgot the admin password?** Hold the push while the knob starts and keep
+holding 10 s.
 
 ## How it talks to the soundboard
 

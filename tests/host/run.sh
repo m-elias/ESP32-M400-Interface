@@ -16,7 +16,9 @@ out/test
 # The volume knob's level steps
 g++ -std=c++17 -O1 -Wall -I../../firmware/volume_knob -o out/knob_steps knob_steps_test.cpp
 out/knob_steps
-# The knob's pages use the soundboard's stylesheet: keep the copy identical
-cmp -s ../../firmware/m400_interface/web_styles.h ../../firmware/volume_knob/web_styles.h ||
-  { echo "FAIL firmware/volume_knob/web_styles.h differs from firmware/m400_interface/web_styles.h (copy it over)"; exit 1; }
-echo "knob stylesheet matches the soundboard's"
+# The knob uses copies of the soundboard's stylesheet and firmware-update code: keep them identical
+for f in web_styles.h ota.h ota.cpp; do
+  cmp -s "../../firmware/m400_interface/$f" "../../firmware/volume_knob/$f" ||
+    { echo "FAIL firmware/volume_knob/$f differs from firmware/m400_interface/$f (copy it over)"; exit 1; }
+done
+echo "knob's shared files match the soundboard's"
