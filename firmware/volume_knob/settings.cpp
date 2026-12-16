@@ -8,7 +8,27 @@ namespace settings {
 Settings S;
 static Preferences p;
 
+// v0.2.1 and older kept Wi-Fi, the device name and the admin password in "knob". Move them
+// to where the soundboard's code keeps them ("net", "auth") so an update keeps them.
+static void moveOldKeys() {
+  Preferences k;
+  if (!k.begin("knob", false)) return;
+  if (k.isKey("ssid") || k.isKey("name") || k.isKey("ahash")) {
+    Preferences n; n.begin("net", false);
+    if (k.isKey("ssid") && !n.isKey("ssid")) { n.putString("ssid", k.getString("ssid", "")); n.putString("pass", k.getString("wpw", "")); }
+    if (k.isKey("name") && !n.isKey("host")) n.putString("host", k.getString("name", ""));
+    n.end();
+    Preferences a; a.begin("auth", false);
+    if (k.isKey("ahash") && !a.isKey("admin") && k.getString("ahash", "").length()) a.putString("admin", k.getString("ahash", ""));
+    a.end();
+    k.remove("ssid"); k.remove("wpw"); k.remove("name"); k.remove("ahash");
+    Serial.println("settings: moved Wi-Fi, name and admin password from the old layout");
+  }
+  k.end();
+}
+
 void begin() {
+  moveOldKeys();
   p.begin("knob", true);
   S.host       = p.getString("host", KNOB_DEFAULT_HOST);
   S.user       = p.getString("user", KNOB_DEFAULT_USER);
