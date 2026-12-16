@@ -101,7 +101,7 @@ static String urlEnc(const String &s) {
 // One request; returns the status code (0 = no answer), the body, and any session cookie.
 static int http(const char *method, const char *path, const String &body, String &out) {
   WiFiClient c;
-  c.setTimeout(4);
+  c.setTimeout(4000);   // milliseconds (Stream), not seconds
   if (!c.connect(s_ip, 80, 3000)) return 0;
   String req = String(method) + " " + path + " HTTP/1.1\r\nHost: " + S.host + "\r\nConnection: close\r\n";
   if (s_cookie.length()) req += "Cookie: " + s_cookie + "\r\n";
@@ -173,7 +173,7 @@ static String s_wsReply;   // first line of a refused live-connection reply
 static bool wsOpen() {
   s_wsReply = "";
   ws.stop();
-  ws.setTimeout(4);
+  ws.setTimeout(4000);  // milliseconds (Stream), not seconds
   if (!ws.connect(s_ip, 80, 3000)) return false;
   ws.setNoDelay(true);
   uint8_t k[16]; esp_fill_random(k, sizeof(k));
