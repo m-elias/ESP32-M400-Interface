@@ -694,6 +694,11 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
               ['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']];
   const here=location.pathname;
+  // Browser tab: "<page> - <device name>"
+  const PAGE={'/login':'Sign in','/setup':'Setup','/card':'Sign-in card'}; TABS.forEach(t=>PAGE[t[0]]=t[1]);
+  const setTitle=n=>{ if(n&&PAGE[here]) document.title=PAGE[here]+' - '+n; };
+  if(!/^[0-9.]+$/.test(location.hostname)) setTitle(location.hostname.replace(/\.local$/,''));
+  else if(here!='/login'&&here!='/setup') fetch('/api/me').then(r=>r.json()).then(m=>m.role=='admin'?fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)):0).catch(()=>{});
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);
