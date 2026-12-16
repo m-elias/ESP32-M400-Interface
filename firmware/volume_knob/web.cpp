@@ -275,7 +275,7 @@ static String backupJson(bool secrets) {
   String j = "{\"kind\":\"volume-knob-backup\",\"v\":2,\"fw\":\"" FW_VERSION "\"";
   j += ",\"host\":\"" + net::jsonEscape(S.host) + "\",\"user\":\"" + net::jsonEscape(S.user) + "\"";
   j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
-  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
+  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"dir\":" + String(S.reverse ? "true" : "false");
   j += ",\"accent\":\"" + net::jsonEscape(S.accent) + "\"";
   if (secrets) {
     j += ",\"name\":\"" + net::jsonEscape(net::hostname()) + "\",\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\"";
@@ -316,7 +316,8 @@ static String restore(const String &j) {
   if (jget(j, "max", v)) S.maxLevel = constrain(v.toInt(), -800, 100);
   if (jget(j, "bri", v)) S.brightness = constrain(v.toInt(), 5, 100);
   if (jget(j, "off", v)) S.offWhenMixerOff = v == "true";
-  if (jget(j, "rev", v)) S.reverse = v == "true";
+  if (jget(j, "dir", v)) S.reverse = v == "true";
+  else if (jget(j, "rev", v)) S.reverse = v != "true";   // backups from v0.2.3 and older: opposite meaning
   if (jget(j, "accent", v)) S.accent = v;
   settings::save();
   soundboard::restart();

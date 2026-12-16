@@ -38,7 +38,8 @@ void begin() {
   S.maxLevel   = constrain(p.getShort("max", 100), -800, 100);
   S.brightness = constrain(p.getUChar("bri", 80), 5, 100);
   S.offWhenMixerOff = p.getBool("off", true);
-  S.reverse    = p.getBool("rev", false);
+  // "rev" (v0.2.3 and older) meant the opposite: its "Normal" turned the wrong way.
+  S.reverse    = p.isKey("dir") ? p.getBool("dir", false) : p.isKey("rev") ? !p.getBool("rev", false) : false;
   p.end();
 }
 
@@ -52,7 +53,8 @@ void save() {
   p.putShort("max", S.maxLevel);
   p.putUChar("bri", S.brightness);
   p.putBool("off", S.offWhenMixerOff);
-  p.putBool("rev", S.reverse);
+  p.putBool("dir", S.reverse);
+  p.remove("rev");
   p.end();
 }
 

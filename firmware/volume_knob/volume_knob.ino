@@ -117,6 +117,7 @@ void loop() {
 
   // ---- inputs ----
   int turns = hw::takeTurns();
+  turns = -turns;                    // this board's encoder counts the other way round
   if (S.reverse) turns = -turns;
   const bool down = hw::buttonDown();
   bool shortPress = false;
