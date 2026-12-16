@@ -38,5 +38,6 @@ void setMute(bool muted);
 void restart();                  // settings changed: sign in again
 
 const char *connText(Conn c);
+String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it
 
 }  // namespace soundboard

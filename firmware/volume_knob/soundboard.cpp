@@ -246,6 +246,37 @@ static bool jsonField(const String &m, const char *key, String &out) {   // valu
 
 static uint32_t s_lastMsg = 0;
 
+// The M-400's aux names, from the soundboard's "names" message (kept between connections).
+static String s_auxNames[16];
+
+String auxName(int aux) {
+  if (aux < 1 || aux > 16) return String();
+  std::lock_guard<std::mutex> lk(mtx);
+  return s_auxNames[aux - 1];
+}
+
+// {"t":"names",...,"aux":["IEM1 L",...],...}
+static void readAuxNames(const String &m) {
+  int i = m.indexOf("\"aux\":[");
+  if (i < 0) return;
+  i += 7;
+  String names[16];
+  int n = 0;
+  while (i < (int)m.length() && m[i] != ']' && n < 16) {
+    if (m[i] != '"') { i++; continue; }
+    String s;
+    for (i++; i < (int)m.length() && m[i] != '"'; i++) {
+      if (m[i] == '\\' && i + 1 < (int)m.length()) i++;
+      s += m[i];
+    }
+    i++;
+    s.trim();
+    names[n++] = s;
+  }
+  std::lock_guard<std::mutex> lk(mtx);
+  for (int a = 0; a < n; a++) s_auxNames[a] = names[a];
+}
+
 static void handle(const String &m) {
   s_lastMsg = millis();
   String t, v;
@@ -258,6 +289,8 @@ static void handle(const String &m) {
       if (jsonField(m, "m", v)) s_st.level = v == "INF" ? LEVEL_INF : v == "null" ? LEVEL_UNKNOWN : (int16_t)v.toInt();
       if (jsonField(m, "mu", v)) s_st.muted = (int8_t)v.toInt();
     }
+  } else if (t == "names") {
+    readAuxNames(m);
   } else if (t == "link") {
     std::lock_guard<std::mutex> lk(mtx);
     if (jsonField(m, "state", v)) s_st.mixerOk = v == "ok";

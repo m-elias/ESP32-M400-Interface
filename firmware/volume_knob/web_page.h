@@ -39,13 +39,14 @@ static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawl
 <script>
 const $=id=>document.getElementById(id);
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
+function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
 function db(t){if(t===null||t===undefined)return'—';if(t==='INF')return'−∞ dB';return(t/10).toFixed(t%10?1:0).replace('-','−')+' dB';}
 async function refresh(){
   try{
     const j=await (await fetch('/api/status',{cache:'no-store'})).json(), k=j.knob;
     $('level').textContent=k.up?db(k.level):'—';
     $('mute').innerHTML=!k.up||k.muted<0?'—':k.muted==1?'<span class="badge warn">Muted</span>':'<span class="badge ok">On</span>';
-    $('aux').textContent='AUX '+k.aux;
+    $('aux').textContent=auxLabel(k,k.aux);
     $('max').textContent=k.max>=100?'+10 dB (no limit)':db(k.max);
     $('conn').innerHTML='<span class="dot '+(k.up?'ok':'bad')+'"></span>'+esc(k.conn+(k.msg?': '+k.msg:''));
     $('mixer').innerHTML=!k.up?'—':k.mixerOk?(k.sim?'<span class="badge warn">Simulated</span>':'<span class="badge ok">Answering</span>'):'<span class="badge warn">Not answering</span>';
@@ -132,7 +133,9 @@ const $=id=>document.getElementById(id);
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
+function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
 function show(k){
+  [...$('aux').options].forEach(o=>o.textContent=auxLabel(k,+o.value));
   $('host').value=k.host;$('user').value=k.user;$('aux').value=k.aux;$('upw').value='';
   $('upw').placeholder=k.upwSet?'Saved':'Not set';
   $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev;

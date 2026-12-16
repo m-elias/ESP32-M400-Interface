@@ -73,7 +73,10 @@ static String knobJson() {
   j += ",\"muted\":" + String((int)st.muted);
   j += ",\"host\":\"" + net::jsonEscape(S.host) + "\",\"user\":\"" + net::jsonEscape(S.user) + "\",\"upwSet\":" + String(S.userPw.length() ? "true" : "false");
   j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
-  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false") + "}";
+  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
+  j += ",\"auxNames\":[";   // the M-400's names, "" until the soundboard has sent them
+  for (int a = 1; a <= 16; a++) { if (a > 1) j += ','; j += "\"" + net::jsonEscape(soundboard::auxName(a)) + "\""; }
+  j += "]}";
   return j;
 }
 
