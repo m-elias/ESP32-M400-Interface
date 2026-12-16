@@ -24,7 +24,7 @@ static Arduino_RGB_Display *panel = new Arduino_RGB_Display(
   W, H, rgb, 0, true, bus, GFX_NOT_DEFINED, st7701_type5_init_operations, sizeof(st7701_type5_init_operations));
 static Arduino_Canvas *canvas = new Arduino_Canvas(W, H, panel);
 
-// ---- knob (quadrature, 4 transitions per detent) ----
+// ---- knob (quadrature, 2 transitions per click on this board's encoder) ----
 static volatile int s_steps = 0;
 static volatile uint8_t s_last = 0;
 static const int8_t TRANS[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
@@ -37,8 +37,8 @@ static void IRAM_ATTR onEdge() {
 
 int takeTurns() {
   noInterrupts();
-  const int detents = s_steps / 4;     // keep the remainder for the next call
-  s_steps -= detents * 4;
+  const int detents = s_steps / 2;     // keep the remainder for the next call
+  s_steps -= detents * 2;
   interrupts();
   return detents;
 }

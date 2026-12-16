@@ -11,7 +11,10 @@ static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 static constexpr uint16_t BG = rgb(0x0B, 0x0F, 0x14), BG_MUTED = rgb(0x2A, 0x0E, 0x10);
 static constexpr uint16_t TRACK = rgb(0x1E, 0x26, 0x32), TRACK_MUTED = rgb(0x3A, 0x1A, 0x1D);
-static constexpr uint16_t BLUE = rgb(0x3B, 0x82, 0xF6), RED_ARC = rgb(0x6A, 0x2E, 0x33);
+// Ring colour by level: green below +1 dB, yellow +1 to +5, orange +6 to +10; red when muted.
+static constexpr uint16_t GREEN = rgb(0x22, 0xC5, 0x5E), YELLOW = rgb(0xFA, 0xCC, 0x15), ORANGE = rgb(0xF9, 0x73, 0x16);
+static constexpr uint16_t RED_ARC = rgb(0xEF, 0x44, 0x44);
+static uint16_t ringColour(int16_t t) { return t < 10 ? GREEN : t < 60 ? YELLOW : ORANGE; }
 static constexpr uint16_t TEXT = rgb(0xF2, 0xF5, 0xF8), DIM = rgb(0x9A, 0xA4, 0xB2), HINT = rgb(0x7C, 0x86, 0x94);
 static constexpr uint16_t RED = rgb(0xFF, 0x6B, 0x6B), PINK = rgb(0xE8, 0xB4, 0xB4), AMBER = rgb(0xF5, 0xB7, 0x40);
 
@@ -77,7 +80,7 @@ static void drawLevel(Arduino_GFX *g, const View &v) {
   g->fillScreen(muted ? BG_MUTED : BG);
   const float f = levelToFraction(v.level);
   arc(g, 0, 1, muted ? TRACK_MUTED : TRACK);
-  if (f > 0) arc(g, 0, f, muted ? RED_ARC : BLUE);
+  if (f > 0) arc(g, 0, f, muted ? RED_ARC : ringColour(v.level));
   if (v.maxLevel < 100) tick(g, levelToFraction(v.maxLevel), AMBER);
 
   center(g, v.label, 150, u8g2_font_fub17_tr, DIM);
