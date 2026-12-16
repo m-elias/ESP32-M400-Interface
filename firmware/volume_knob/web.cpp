@@ -158,7 +158,10 @@ static void addAuthRoutes() {
   });
   server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, "[]"); });   // admin only
   server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, String("{\"role\":\"") + auth::roleName(auth::roleOf(r)) + "\"}");
+    const auth::Role role = auth::roleOf(r);
+    String j = String("{\"role\":\"") + auth::roleName(role) + "\"";
+    if (role == auth::Role::Admin) j += ",\"sessions\":" + String(auth::sessionCount());
+    sendJson(r, j + "}");
   });
   server.on("/api/setup", HTTP_POST, [](AsyncWebServerRequest *r) {
     AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");

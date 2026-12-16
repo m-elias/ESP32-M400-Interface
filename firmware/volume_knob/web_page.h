@@ -114,10 +114,18 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
       <input type="password" id="nw" maxlength="64" autocomplete="new-password"></div>
     <div class="form-group"><label for="nw2">Type it again</label>
       <input type="password" id="nw2" maxlength="64" autocomplete="new-password"></div>
-    <div class="btn-row">
-      <button class="touch-button" onclick="setAdmin()">Change admin password</button>
-      <button class="touch-button secondary" onclick="navSignOut()">Sign out</button>
-    </div>
+    <button class="touch-button" onclick="setAdmin()">Change admin password</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(This device</h2>
+    <div class="status-item"><span>Signed in as</span><span>Admin</span></div>
+    <button class="touch-button secondary" onclick="navSignOut()">Sign out</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Signed-in devices</h2>
+    <div class="status-item"><span>Devices signed in</span><span id="sess">…</span></div>
+    <button class="touch-button danger" onclick="signOutAll()">Sign out all devices</button>
+    <p class="hint">Includes this one. Sign-ins otherwise last 30 days from last use.</p>
   </div>
   <div class="card" id="device">
     )rawliteral" H2 R"rawliteral(Device</h2>
@@ -155,6 +163,12 @@ async function setAdmin(){
   const r=await post('/api/users/admin',{current:$('cur').value,next});
   msg(r.ok?'Admin password changed.':r.text,r.ok);
   if(r.ok){$('cur').value='';$('nw').value='';$('nw2').value='';}
+}
+async function loadSess(){ try{ const m=await (await fetch('/api/me')).json(); $('sess').textContent=m.sessions; }catch(e){} }
+loadSess();
+async function signOutAll(){
+  if(!confirm('Sign out every device, including this one?'))return;
+  await post('/api/users/signoutall',{}); location.href='/login';
 }
 async function restart(){ const r=await post('/api/restart',{}); msg(r.ok?'Restarting…':r.text,r.ok); }
 async function factoryReset(){
