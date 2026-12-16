@@ -54,6 +54,13 @@
   "b.onpointerup=()=>{if(on&&!rep)step(d);stop();};" \
   "b.onpointerleave=b.onpointercancel=stop;});});}" \
   "document.addEventListener('DOMContentLoaded',steppers);" \
+  "function pwShows(){document.querySelectorAll('input[type=password]:not(.pwx)').forEach(i=>{" \
+  "i.classList.add('pwx');const n=i.nextElementSibling;if(n&&n.tagName=='BUTTON')return;" \
+  "const w=document.createElement('div'),b=document.createElement('button');w.className='row';" \
+  "b.type='button';b.className='touch-button secondary';b.style.cssText='min-height:52px;min-width:84px;padding:10px 16px';b.textContent='Show';" \
+  "b.onclick=()=>{const h=i.type=='password';i.type=h?'text':'password';b.textContent=h?'Hide':'Show';i.focus();};" \
+  "i.before(w);w.append(i,b);});}" \
+  "document.addEventListener('DOMContentLoaded',()=>{pwShows();new MutationObserver(pwShows).observe(document.body,{childList:true,subtree:true});});" \
   "try{history.scrollRestoration='manual';}catch(e){}" \
   "addEventListener('pagehide',()=>{try{sessionStorage.setItem('y:'+location.pathname,scrollY);}catch(e){}});" \
   "addEventListener('load',()=>{let y=0,nav=performance.getEntriesByType('navigation')[0];" \
@@ -449,11 +456,7 @@ const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawliteral(
     </div>
     <div class="form-group">
       <label for="pw">Password</label>
-      <div class="row">
-        <input type="password" id="pw" maxlength="64" autocomplete="current-password">
-        <button class="touch-button secondary" type="button" style="min-height:52px;padding:10px 16px"
-                id="pwShow" onclick="const p=$('pw');p.type=p.type=='password'?'text':'password';this.textContent=p.type=='password'?'Show':'Hide';p.focus()">Show</button>
-      </div>
+      <input type="password" id="pw" maxlength="64" autocomplete="current-password">
       <p class="hint" id="pwHint">Admin password.</p>
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
