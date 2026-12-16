@@ -6,8 +6,9 @@
 
 namespace ui {
 
+// This panel takes its colours blue-first (red and blue showed swapped), so pack them that way.
 static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
-  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+  return ((b & 0xF8) << 8) | ((g & 0xFC) << 3) | (r >> 3);
 }
 static constexpr uint16_t BG = rgb(0x0B, 0x0F, 0x14), BG_MUTED = rgb(0x2A, 0x0E, 0x10);
 static constexpr uint16_t TRACK = rgb(0x1E, 0x26, 0x32), TRACK_MUTED = rgb(0x3A, 0x1A, 0x1D);
