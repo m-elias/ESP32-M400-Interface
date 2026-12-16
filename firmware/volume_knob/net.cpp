@@ -52,6 +52,8 @@ void begin() {
   WiFi.persistent(false);
   WiFi.setHostname(S.name.c_str());
   WiFi.setAutoReconnect(true);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);        // with several access points, join the strongest
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   if (S.ssid.length()) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);                          // quicker replies to the knob's messages
