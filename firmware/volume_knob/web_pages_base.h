@@ -178,7 +178,7 @@ const char NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"rawlitera
 <script>
 document.addEventListener('pinchange',()=>{ const b=document.getElementById('pinBtn'); if(b) b.textContent=navPinned()?'Unpin from the top':'Pin to top of every page'; });
 const $=id=>document.getElementById(id);
-let joining=null, last=null;
+let joining=null, last=null, filled=false;
 function addrLinks(s){
   if(!s.linked && s.mode=='hotspot') return '<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>';
   return '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a>'+
@@ -214,8 +214,7 @@ async function load(){
         'Then open <a href="http://'+s.host+'.local/">'+s.host+'.local</a> '+
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
-    if(!$('host').value)$('host').value=s.host;
-    if(!$('ssid').value&&s.ssid)$('ssid').value=s.ssid;
+    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; }   // once: never over what's being typed
   }catch(e){}
 }
 async function scan(){

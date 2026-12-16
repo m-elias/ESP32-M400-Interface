@@ -4,6 +4,7 @@
 #include "config.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include <esp_mac.h>
 
 namespace net {
 
@@ -57,8 +58,9 @@ static void connect() {
 }
 
 void begin() {
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
+  // Factory MAC from the chip's eFuse: valid before the radio starts (as on the soundboard).
+  uint8_t mac[6] = {0};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
   char n[32];
   snprintf(n, sizeof(n), KNOB_HOTSPOT_PREFIX "%02X%02X", mac[4], mac[5]);
   s_apName = n;
