@@ -20,12 +20,15 @@
 
 #include <Arduino.h>
 #include "config.h"
+#include "board.h"
 #include "settings.h"
 #include "hw.h"
 #include "ui.h"
 #include "net.h"
 #include "soundboard.h"
 #include "web.h"
+#include "auth.h"
+#include "ota.h"
 #include "steps.h"
 
 using settings::S;
@@ -73,15 +76,19 @@ static void clearPasswordIfHeld() {
     }
     ui::draw(v);
     hw::backlight(80);
-    if (held >= 10000 && settings::S.adminHash.length()) { web::clearAdminPassword(); Serial.println("admin password cleared"); }
+    if (held >= 10000 && auth::adminSet()) auth::clearPasswords("with the knob's push");
     delay(20);
   }
 }
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("\r\nVolume knob %s\r\n", FW_VERSION);
+  Serial.print("\r\n========================================\r\n");
+  Serial.printf(" " APP_BANNER "  |  " BOARD_NAME "\r\n Firmware: %s\r\n", FW_VERSION);
+  Serial.print("========================================\r\n");
   settings::begin();
+  ota::begin();
+  auth::begin();
   hw::begin();
   ui::begin();
   clearPasswordIfHeld();
@@ -93,14 +100,17 @@ void setup() {
 void loop() {
   hw::loop();
   net::loop();
+  ota::loop(web::started());
+  auth::loop();
   web::loop();
   const uint32_t now = millis();
   const soundboard::Status st = soundboard::status();
   const bool ready = st.conn == soundboard::Conn::Up && st.mixerOk;
-  const bool configured = S.ssid.length() > 0;
+  const bool configured = net::savedSsid().length() > 0;
+  const bool hotspot = net::mode() == net::Mode::Hotspot;
 
   // ---- screen off while the mixer (or the soundboard) isn't answering ----
-  if (ready || !configured || net::hotspotOn()) s_badSince = 0;
+  if (ready || !configured || hotspot) s_badSince = 0;
   else if (!s_badSince) s_badSince = now ? now : 1;
   const bool offTime = S.offWhenMixerOff && s_badSince && now - s_badSince > KNOB_OFF_AFTER_MS;
   const bool lit = !offTime || (int32_t)(s_wakeUntil - now) > 0;
@@ -150,12 +160,12 @@ void loop() {
   if (s_mode == Mode::Brightness) {
     v.screen = ui::Screen::Brightness;
     v.brightness = s_editBri;
-    snprintf(v.line1, sizeof(v.line1), "%s.local  %s", S.name.c_str(), net::ip().c_str());
-  } else if (!configured || (net::hotspotOn() && !net::online())) {
+    snprintf(v.line1, sizeof(v.line1), "%s.local  %s", net::hostname().c_str(), net::ip().toString().c_str());
+  } else if (!configured || (hotspot && !net::wifiLinked())) {
     v.screen = ui::Screen::Setup;
-    strlcpy(v.title, net::hotspotName().c_str(), sizeof(v.title));
+    strlcpy(v.title, net::hotspotSsid().c_str(), sizeof(v.title));
     strlcpy(v.line1, "192.168.4.1", sizeof(v.line1));
-    if (configured) snprintf(v.line2, sizeof(v.line2), "Can't join %s", S.ssid.c_str());
+    if (configured) snprintf(v.line2, sizeof(v.line2), "Can't join %s", net::savedSsid().c_str());
   } else if (ready) {
     v.screen = ui::Screen::Level;
     v.level = cur.level; v.muted = cur.muted; v.sim = cur.sim; v.maxLevel = S.maxLevel;
@@ -166,14 +176,14 @@ void loop() {
       strlcpy(v.line1, "The mixer isn't answering", sizeof(v.line1));
     } else if (cur.conn == soundboard::Conn::NoWifi) {
       strlcpy(v.title, "No Wi-Fi", sizeof(v.title));
-      snprintf(v.line1, sizeof(v.line1), "Joining %s", S.ssid.c_str());
+      snprintf(v.line1, sizeof(v.line1), "Joining %s", net::savedSsid().c_str());
     } else if (cur.conn == soundboard::Conn::Finding) {
       strlcpy(v.title, "Connecting", sizeof(v.title));
       snprintf(v.line1, sizeof(v.line1), "to %s", S.host.c_str());
     } else {
       strlcpy(v.title, soundboard::connText(cur.conn), sizeof(v.title));
       strlcpy(v.line1, cur.msg[0] ? cur.msg : S.host.c_str(), sizeof(v.line1));
-      snprintf(v.line2, sizeof(v.line2), "Settings: %s.local", S.name.c_str());
+      snprintf(v.line2, sizeof(v.line2), "Settings: %s.local", net::hostname().c_str());
     }
   }
   ui::draw(v);

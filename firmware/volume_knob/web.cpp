@@ -1,127 +1,291 @@
+// Volume knob — web server. Built like the soundboard's web.cpp (same access check, sign-in,
+// network, firmware and appearance routes), with the knob's own status and settings.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.h"
+#include "net.h"
+#include "eth.h"
+#include "board.h"
 #include "web_styles.h"
 #include "web_page.h"
+#include "ota.h"
+#include "auth.h"
+#include "app_config.h"
 #include "settings.h"
-#include "net.h"
 #include "soundboard.h"
 #include "config.h"
-#include "ota.h"
+#include <memory>
 #include <ESPAsyncWebServer.h>
 #include <WiFi.h>
 
-// v0.1.x checked uploads for this older marker: keep it in the image so they accept this firmware.
-extern "C" const char KNOB_OLD_FW_MARKER[] __attribute__((used)) = "M400VOLUMEKNOB=" FW_VERSION;
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
 
 namespace web {
 
 using settings::S;
 
 static AsyncWebServer server(80);
+static String s_uploadError;
+static bool   s_uploadDone = false;
+static bool   s_started = false;
+static volatile uint32_t s_factoryResetAt = 0;
 static constexpr const char *ACCENT_DEFAULT = "#4a8fcc";
 
-// ---------------------------------------------------------------- helpers ----
+bool started() { return s_started; }
 
-static String esc(const String &s) {
-  String o;
-  for (char c : s) {
-    if (c == '"' || c == '\\') { o += '\\'; o += c; }
-    else if ((uint8_t)c < 0x20) o += ' ';
-    else o += c;
-  }
-  return o;
+void loop() {
+  if (s_factoryResetAt && (int32_t)(millis() - s_factoryResetAt) >= 0) settings::factoryReset();
 }
-static String arg(AsyncWebServerRequest *r, const char *n) {
-  return r->hasParam(n, true) ? r->getParam(n, true)->value() : String();
+
+// ---- helpers (as in the soundboard's web.cpp) ---------------------------------
+
+static void sendProgmem(AsyncWebServerRequest *req, const char *type, const char *data, bool cache) {
+  AsyncWebServerResponse *r = req->beginResponse(200, type, (const uint8_t *)data, strlen_P(data));
+  r->addHeader("Cache-Control", cache ? "max-age=86400" : "no-store");
+  req->send(r);
 }
-static void sendText(AsyncWebServerRequest *r, int code, const String &t) { r->send(code, "text/plain", t); }
+static String formArg(AsyncWebServerRequest *req, const char *name) {
+  return req->hasParam(name, true) ? req->getParam(name, true)->value() : String();
+}
+static void redirect(AsyncWebServerRequest *r, const String &to) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/plain", "");
+  res->addHeader("Location", to);
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
 static void sendJson(AsyncWebServerRequest *r, const String &j) {
   AsyncWebServerResponse *res = r->beginResponse(200, "application/json", j);
   res->addHeader("Cache-Control", "no-store");
   r->send(res);
 }
-// "" → 200 "OK", anything else → 400 with that text
-static void sendResult(AsyncWebServerRequest *r, const String &err, const String &ok = "OK") {
-  if (err.length()) sendText(r, 400, err); else sendText(r, 200, ok);
+static void sendResult(AsyncWebServerRequest *r, const String &err, const String &okJson = String()) {
+  if (err.length()) r->send(400, "text/plain", err);
+  else if (okJson.length()) sendJson(r, okJson);
+  else r->send(200, "text/plain", "ok");
 }
-
-// ---------------------------------------------------------------- sign-in ----
-// Like the soundboard: one admin password (stored hashed), then a session cookie.
-// Sessions live in RAM, so a restart signs everyone out.
-
-static constexpr int MAX_SESSIONS = 8;
-static String s_sessions[MAX_SESSIONS];
-static int s_nextSession = 0;
-static uint8_t s_fails = 0;
-static uint32_t s_lockUntil = 0;
-
-static bool adminSet() { return S.adminHash.length() > 0; }
-
-static String cookieToken(AsyncWebServerRequest *r) {
-  if (!r->hasHeader("Cookie")) return String();
-  const String c = r->getHeader("Cookie")->value();
-  int i = c.indexOf("knob=");
-  if (i < 0) return String();
-  int e = c.indexOf(';', i);
-  return c.substring(i + 5, e < 0 ? c.length() : e);
-}
-static bool signedIn(AsyncWebServerRequest *r) {
-  const String t = cookieToken(r);
-  if (t.length() != 32) return false;
-  for (auto &s : s_sessions) if (s == t) return true;
-  return false;
-}
-static String newSession() {
-  uint8_t b[16]; esp_fill_random(b, sizeof(b));
-  char t[33];
-  for (int i = 0; i < 16; i++) snprintf(t + i * 2, 3, "%02x", b[i]);
-  s_sessions[s_nextSession] = t;
-  s_nextSession = (s_nextSession + 1) % MAX_SESSIONS;
-  return t;
-}
-static void signOutAll() { for (auto &s : s_sessions) s = ""; }
-static void withSession(AsyncWebServerResponse *res) {
-  res->addHeader("Set-Cookie", "knob=" + newSession() + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000");
-}
-
-// No admin password yet: everything leads to the setup page. Otherwise: signed in, or the
-// sign-in page (pages) / 401 (the API; the pages' script then goes to the sign-in page).
-static bool allowed(AsyncWebServerRequest *r) {
-  if (!adminSet()) {
-    if (r->url().startsWith("/api/")) sendText(r, 403, "Create the admin password first.");
-    else r->redirect("/setup");
-    return false;
-  }
-  if (signedIn(r)) return true;
-  if (r->url().startsWith("/api/")) sendText(r, 401, "Sign in first.");
-  else r->redirect("/login?next=" + r->url());
-  return false;
-}
-
-static String checkAdminPw(const String &pw) {
-  if (pw.length() < 8) return "Use at least 8 characters.";
-  if (pw.length() > 64) return "Use 64 characters or fewer.";
-  return "";
-}
-
-// ---------------------------------------------------------------- JSON ----
 
 static String knobJson() {
   const soundboard::Status st = soundboard::status();
   String j = "{\"conn\":\"" + String(soundboard::connText(st.conn)) + "\",\"up\":" + String(st.conn == soundboard::Conn::Up ? "true" : "false");
-  j += ",\"msg\":\"" + esc(st.msg) + "\",\"mixerOk\":" + String(st.mixerOk ? "true" : "false") + ",\"sim\":" + String(st.sim ? "true" : "false");
+  j += ",\"msg\":\"" + net::jsonEscape(st.msg) + "\",\"mixerOk\":" + String(st.mixerOk ? "true" : "false") + ",\"sim\":" + String(st.sim ? "true" : "false");
   j += ",\"level\":" + (st.level == soundboard::LEVEL_UNKNOWN ? String("null") : st.level == soundboard::LEVEL_INF ? String("\"INF\"") : String(st.level));
   j += ",\"muted\":" + String((int)st.muted);
-  j += ",\"host\":\"" + esc(S.host) + "\",\"user\":\"" + esc(S.user) + "\",\"upwSet\":" + String(S.userPw.length() ? "true" : "false");
+  j += ",\"host\":\"" + net::jsonEscape(S.host) + "\",\"user\":\"" + net::jsonEscape(S.user) + "\",\"upwSet\":" + String(S.userPw.length() ? "true" : "false");
   j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
   j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false") + "}";
   return j;
 }
+
+// The soundboard's /api/status, plus the knob's own part.
 static String statusJson() {
-  return "{\"fw\":\"" FW_VERSION "\"," + net::statusFields() + ",\"knob\":" + knobJson() + "}";
+  const bool wl = net::wifiLinked();
+  String j = "{";
+  j += "\"fw\":\"" FW_VERSION "\",";
+  j += "\"board\":\"" + net::jsonEscape(BOARD_NAME) + "\",";
+  j += "\"mode\":\"" + String(net::modeName()) + "\",";
+  j += "\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\",";
+  j += "\"hotspot\":\"" + net::hotspotSsid() + "\",";
+  j += "\"host\":\"" + net::hostname() + "\",";
+  j += "\"ip\":\"" + net::ip().toString() + "\",";
+  j += "\"linked\":" + String(wl ? "true" : "false") + ",";
+  j += "\"rssi\":" + String(net::rssi()) + ",";
+  if (wl) j += "\"bssid\":\"" + WiFi.BSSIDstr() + "\",\"channel\":" + String(WiFi.channel()) + ",";
+  j += "\"eth\":{\"ok\":false},";
+  j += "\"closesIn\":" + String(net::hotspotClosesIn()) + ",";
+  j += "\"uptime\":" + String(millis() / 1000) + ",";
+  j += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
+  j += "\"knob\":" + knobJson();
+  j += "}";
+  return j;
 }
 
-// Small reader for our own backup files: "key":"text" or "key":number/true/false.
+// Captive-portal check URLs used by phones and laptops (as on the soundboard).
+static const char *const PROBE_PATHS[] = {
+  "/generate_204", "/gen_204",
+  "/hotspot-detect.html", "/library/test/success.html",
+  "/connecttest.txt", "/ncsi.txt", "/redirect",
+  "/canonical.html", "/success.txt",
+};
+static void redirectToPortal(AsyncWebServerRequest *r) {
+  AsyncWebServerResponse *res = r->beginResponse(302, "text/html",
+      "<html><body><a href='http://192.168.4.1/'>" APP_NAME " setup</a></body></html>");
+  res->addHeader("Location", "http://" + net::ip().toString() + "/");
+  res->addHeader("Cache-Control", "no-store");
+  r->send(res);
+}
+
+// ---- access control (as on the soundboard; the knob has only the admin) ----------
+
+enum class Need { Public, Admin };
+
+static Need needFor(const String &url) {
+  if (url == "/theme.css") return Need::Public;
+  if (url.startsWith("/api/")) {
+    if (url == "/api/me" || url == "/api/setup" || url == "/api/logout" ||
+        url == "/api/login" || url == "/api/login/names") return Need::Public;
+    return Need::Admin;
+  }
+  if (url == "/" || url == "/network" || url == "/update" || url == "/settings") return Need::Admin;
+  return Need::Public;   // /login, /setup, /touch.css, scripts, captive-portal probes
+}
+
+static void guard(AsyncWebServerRequest *r, ArMiddlewareNext next) {
+  const String url = r->url();
+  if (needFor(url) == Need::Public) { next(); return; }
+  const bool api = url.startsWith("/api/");
+  if (!auth::adminSet()) {                       // first run: set up the admin password
+    if (api) r->send(401, "text/plain", "Set up the admin password first.");
+    else redirect(r, "/setup");
+    return;
+  }
+  if (auth::roleOf(r) == auth::Role::Admin) { next(); return; }
+  if (api) r->send(401, "text/plain", "Please sign in.");
+  else redirect(r, "/login?next=" + url);
+}
+
+// ---- routes ---------------------------------------------------------------------
+
+static void addAuthRoutes() {
+  server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (!auth::adminSet()) redirect(r, "/setup"); else sendProgmem(r, "text/html", LOGIN_PAGE, false);
+  });
+  server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (auth::adminSet()) redirect(r, "/login"); else sendProgmem(r, "text/html", SETUP_PAGE, false);
+  });
+  server.on("/api/login/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, "[]"); });   // admin only
+  server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, String("{\"role\":\"") + auth::roleName(auth::roleOf(r)) + "\"}");
+  });
+  server.on("/api/setup", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::setupAdmin(formArg(r, "pw"), res);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); } else r->send(res);
+  });
+  server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::Role role = auth::Role::None;
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    String e = auth::login(formArg(r, "name"), formArg(r, "pw"), res, role);
+    if (e.length()) { delete res; r->send(400, "text/plain", e); return; }
+    res->addHeader("X-Role", auth::roleName(role));
+    r->send(res);
+  });
+  server.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "ok");
+    auth::logout(r, res);
+    r->send(res);
+  });
+  server.on("/api/users/admin", HTTP_POST, [](AsyncWebServerRequest *r) {
+    sendResult(r, auth::changeAdminPassword(formArg(r, "current"), formArg(r, "next")));
+  });
+  server.on("/api/users/factoryreset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "confirm") != "RESET") { r->send(400, "text/plain", "Type RESET to confirm."); return; }
+    r->send(200, "text/plain", "ok");
+    s_factoryResetAt = millis() + 1500;   // after the reply has gone out
+  });
+  server.on("/api/users/signoutall", HTTP_POST, [](AsyncWebServerRequest *r) {
+    auth::signOutAll();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addFirmwareRoutes() {
+  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", FIRMWARE_PAGE, false); });
+  server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, ota::infoJson()); });
+  server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e = ota::rollBackNow();
+    if (e.isEmpty()) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", e);
+  });
+  server.on("/api/fw/upload", HTTP_POST,
+    [](AsyncWebServerRequest *r) {
+      if (s_uploadError.length()) {
+        r->send(400, "text/plain", s_uploadError);
+      } else if (!s_uploadDone) {
+        r->send(400, "text/plain", "No firmware file received.");
+      } else {
+        r->send(200, "text/plain", "ok");
+        ota::scheduleRestart();
+      }
+    },
+    [](AsyncWebServerRequest *r, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
+      if (index == 0) {
+        s_uploadDone = false;
+        s_uploadError = auth::roleOf(r) == auth::Role::Admin
+            ? ota::uploadStart(filename, r->contentLength())
+            : String("Admin sign-in needed.");
+      }
+      if (s_uploadError.length()) return;
+      if (len) s_uploadError = ota::uploadChunk(data, len, index);
+      if (s_uploadError.isEmpty() && final) {
+        s_uploadError = ota::uploadFinish();
+        s_uploadDone = s_uploadError.isEmpty();
+      }
+      if (s_uploadError.length()) ota::uploadAbort();
+    });
+}
+
+static void addNetworkRoutes() {
+  server.on("/network", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", NETWORK_PAGE, false); });
+  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, statusJson()); });
+  server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, net::scanJson()); });
+  server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String ssid = formArg(r, "ssid"); ssid.trim();
+    String pass = formArg(r, "pass");
+    if (ssid.isEmpty() || ssid.length() > 32) { r->send(400, "text/plain", "Network name must be 1-32 characters."); return; }
+    if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
+      r->send(400, "text/plain", "Wi-Fi passwords are 8-63 characters (or blank for an open network)."); return;
+    }
+    net::requestConnect(ssid, pass);
+    r->send(200, "text/plain", "ok");
+  });
+  server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (net::setHostname(formArg(r, "name"))) r->send(200, "text/plain", "ok");
+    else r->send(400, "text/plain", "Use 1-32 letters, numbers or dashes (not at the start or end).");
+  });
+  server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
+    net::requestForget();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+static void addAppearanceRoutes() {
+  server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/css", S.accent.length() ? ":root{--accent:" + S.accent + "}" : String(""));
+    res->addHeader("Cache-Control", "no-cache");
+    r->send(res);
+  });
+  server.on("/api/settings/ui", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, "{\"accent\":\"" + (S.accent.length() ? S.accent : String(ACCENT_DEFAULT)) + "\",\"default\":\"" + ACCENT_DEFAULT + "\"}");
+  });
+  server.on("/api/settings/ui", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String a = formArg(r, "accent"); a.toLowerCase();
+    bool ok = a.length() == 7 && a[0] == '#';
+    for (int i = 1; ok && i < 7; i++) ok = isxdigit((unsigned char)a[i]);
+    if (!ok) { r->send(400, "text/plain", "Use a colour like #4a8fcc."); return; }
+    S.accent = a == ACCENT_DEFAULT ? String() : a;
+    settings::save();
+    r->send(200, "text/plain", "ok");
+  });
+}
+
+// ---- the knob's own: status page, settings, backup -------------------------------
+
+static String backupJson(bool secrets) {
+  String j = "{\"kind\":\"volume-knob-backup\",\"v\":2,\"fw\":\"" FW_VERSION "\"";
+  j += ",\"host\":\"" + net::jsonEscape(S.host) + "\",\"user\":\"" + net::jsonEscape(S.user) + "\"";
+  j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
+  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
+  j += ",\"accent\":\"" + net::jsonEscape(S.accent) + "\"";
+  if (secrets) {
+    j += ",\"name\":\"" + net::jsonEscape(net::hostname()) + "\",\"ssid\":\"" + net::jsonEscape(net::savedSsid()) + "\"";
+    j += ",\"wpw\":\"" + net::jsonEscape(net::savedPass()) + "\",\"upw\":\"" + net::jsonEscape(S.userPw) + "\"";
+    j += ",\"admin\":\"" + net::jsonEscape(auth::adminHash()) + "\"";
+  }
+  return j + "}";
+}
+
+// Our own backup files: "key":"text" or "key":number/true/false.
 static bool jget(const String &j, const char *key, String &out) {
   const String k = String("\"") + key + "\":";
   int i = j.indexOf(k);
@@ -142,23 +306,9 @@ static bool jget(const String &j, const char *key, String &out) {
   return true;
 }
 
-static String backupJson(bool secrets) {
-  String j = "{\"kind\":\"volume-knob-backup\",\"v\":1,\"fw\":\"" FW_VERSION "\"";
-  j += ",\"name\":\"" + esc(S.name) + "\",\"ssid\":\"" + esc(S.ssid) + "\",\"host\":\"" + esc(S.host) + "\",\"user\":\"" + esc(S.user) + "\"";
-  j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
-  j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
-  j += ",\"accent\":\"" + esc(S.accent) + "\"";
-  if (secrets) j += ",\"wpw\":\"" + esc(S.wifiPw) + "\",\"upw\":\"" + esc(S.userPw) + "\",\"ahash\":\"" + esc(S.adminHash) + "\"";
-  return j + "}";
-}
-
 static String restore(const String &j) {
   String v;
   if (!jget(j, "kind", v) || v != "volume-knob-backup") return "That file isn't a volume knob backup.";
-  const String oldSsid = S.ssid, oldWpw = S.wifiPw, oldName = S.name;
-  if (jget(j, "name", v) && v.length()) S.name = v;
-  if (jget(j, "ssid", v)) S.ssid = v;
-  if (jget(j, "wpw", v)) S.wifiPw = v;
   if (jget(j, "host", v) && v.length()) S.host = v;
   if (jget(j, "user", v) && v.length()) S.user = v;
   if (jget(j, "upw", v)) S.userPw = v;
@@ -168,222 +318,70 @@ static String restore(const String &j) {
   if (jget(j, "off", v)) S.offWhenMixerOff = v == "true";
   if (jget(j, "rev", v)) S.reverse = v == "true";
   if (jget(j, "accent", v)) S.accent = v;
-  if (jget(j, "ahash", v) && v.indexOf('$') > 0) S.adminHash = v;
   settings::save();
   soundboard::restart();
-  if (S.ssid != oldSsid || S.wifiPw != oldWpw || S.name != oldName) ota::scheduleRestart(1500);
+  if (jget(j, "admin", v) && v.length()) auth::importAdminHash(v);
+  if (jget(j, "name", v) && v.length()) net::setHostname(v);
+  String ssid, wpw;
+  if (jget(j, "ssid", ssid) && ssid.length() && ssid != net::savedSsid()) {
+    jget(j, "wpw", wpw);
+    net::requestConnect(ssid, wpw);
+  }
   return "";
 }
 
-// ---------------------------------------------------------------- routes ----
-
-static void page(const char *url, const char *html) {
-  server.on(url, HTTP_GET, [html](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/html", (const uint8_t *)html, strlen(html));
-    res->addHeader("Cache-Control", "no-store");
-    r->send(res);
+static void addKnobRoutes() {
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", STATUS_PAGE, false); });
+  server.on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", SETTINGS_PAGE, false); });
+  server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *r) {
+    r->send(200, "text/plain", "ok");
+    ota::scheduleRestart(800);
   });
-}
-
-void begin() {
-  ota::begin();
-
-  // ---- shared files (no sign-in needed) ----
-  server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/css", (const uint8_t *)TOUCH_CSS, strlen(TOUCH_CSS));
-    res->addHeader("Cache-Control", "max-age=86400");
-    r->send(res);
-  });
-  server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "application/javascript", (const uint8_t *)NAV_JS, strlen(NAV_JS));
-    res->addHeader("Cache-Control", "max-age=86400");
-    r->send(res);
-  });
-  server.on("/theme.css", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/css", S.accent.length() ? ":root{--accent:" + S.accent + "}" : String(""));
-    res->addHeader("Cache-Control", "no-cache");
-    r->send(res);
-  });
-
-  // ---- pages ----
-  page("/", STATUS_PAGE);
-  page("/settings", SETTINGS_PAGE);
-  page("/network", NETWORK_PAGE);
-  page("/update", FIRMWARE_PAGE);
-  server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (!adminSet()) { r->redirect("/setup"); return; }
-    if (signedIn(r)) { r->redirect("/"); return; }
-    r->send(200, "text/html", (const uint8_t *)LOGIN_PAGE, strlen(LOGIN_PAGE));
-  });
-  server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (adminSet()) { r->redirect("/"); return; }
-    r->send(200, "text/html", (const uint8_t *)SETUP_PAGE, strlen(SETUP_PAGE));
-  });
-
-  // ---- sign-in ----
-  server.on("/api/me", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, String("{\"role\":\"") + (adminSet() && signedIn(r) ? "admin" : "none") + "\"}");
-  });
-  server.on("/api/setup", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (adminSet()) { sendText(r, 403, "The admin password is already set."); return; }
-    const String pw = arg(r, "pw"), e = checkAdminPw(pw);
-    if (e.length()) { sendText(r, 400, e); return; }
-    S.adminHash = settings::hashPassword(pw);
-    settings::save();
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "OK");
-    withSession(res);
-    r->send(res);
-  });
-  server.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *r) {
-    const uint32_t now = millis();
-    if ((int32_t)(s_lockUntil - now) > 0) {
-      sendText(r, 429, "Too many wrong passwords. Try again in " + String((s_lockUntil - now) / 1000 + 1) + " s.");
-      return;
-    }
-    if (!adminSet() || !settings::passwordMatches(arg(r, "pw"), S.adminHash)) {
-      if (++s_fails >= 5) { s_fails = 0; s_lockUntil = now + 30000; }
-      sendText(r, 400, "Wrong password.");
-      return;
-    }
-    s_fails = 0;
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "Signed in.");
-    withSession(res);
-    r->send(res);
-  });
-  server.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *r) {
-    const String t = cookieToken(r);
-    for (auto &s : s_sessions) if (t.length() && s == t) s = "";
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "Signed out.");
-    res->addHeader("Set-Cookie", "knob=; Path=/; Max-Age=0");
-    r->send(res);
-  });
-  server.on("/api/admin", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    if (!settings::passwordMatches(arg(r, "current"), S.adminHash)) { sendText(r, 400, "The current admin password is wrong."); return; }
-    const String next = arg(r, "next"), e = checkAdminPw(next);
-    if (e.length()) { sendText(r, 400, e); return; }
-    S.adminHash = settings::hashPassword(next);
-    settings::save();
-    signOutAll();                                   // everyone else signs in again; this browser stays in
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", "OK");
-    withSession(res);
-    r->send(res);
-  });
-
-  // ---- status and knob settings ----
-  server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) { if (allowed(r)) sendJson(r, statusJson()); });
   server.on("/api/knob", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
     const String oldLink = S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux);
     if (r->hasParam("host", true)) {
-      String host = arg(r, "host"); host.trim();
-      String user = arg(r, "user"); user.trim();
-      const String upw = arg(r, "upw");
-      const int aux = arg(r, "aux").toInt();
-      if (!host.length()) { sendText(r, 400, "Enter the soundboard's address."); return; }
-      if (!user.length() || user.length() > 16) { sendText(r, 400, "Account name: 1 to 16 characters."); return; }
-      if (aux < 1 || aux > 16) { sendText(r, 400, "Mix: AUX 1 to 16."); return; }
+      String host = formArg(r, "host"); host.trim();
+      String user = formArg(r, "user"); user.trim();
+      const String upw = formArg(r, "upw");
+      const int aux = formArg(r, "aux").toInt();
+      if (!host.length()) { r->send(400, "text/plain", "Enter the soundboard's address."); return; }
+      if (!user.length() || user.length() > 16) { r->send(400, "text/plain", "Account name: 1 to 16 characters."); return; }
+      if (aux < 1 || aux > 16) { r->send(400, "text/plain", "Mix: AUX 1 to 16."); return; }
       if (upw.length()) {
-        if (upw.length() < 4 || upw.length() > 32) { sendText(r, 400, "Account password: 4 to 32 letters and numbers."); return; }
-        for (char c : upw) if (!isalnum((unsigned char)c)) { sendText(r, 400, "Account password: letters and numbers only."); return; }
-        if (upw.equalsIgnoreCase(user)) { sendText(r, 400, "Account password: pick something other than the account name."); return; }
+        if (upw.length() < 4 || upw.length() > 32) { r->send(400, "text/plain", "Account password: 4 to 32 letters and numbers."); return; }
+        for (char c : upw) if (!isalnum((unsigned char)c)) { r->send(400, "text/plain", "Account password: letters and numbers only."); return; }
+        if (upw.equalsIgnoreCase(user)) { r->send(400, "text/plain", "Account password: pick something other than the account name."); return; }
         S.userPw = upw;
       }
       S.host = host; S.user = user; S.aux = aux;
     }
     if (r->hasParam("max", true)) {
-      const float maxDb = arg(r, "max").toFloat();
-      const int bri = arg(r, "bri").toInt();
-      if (maxDb < -80 || maxDb > 10) { sendText(r, 400, "Max level: -80 to +10 dB."); return; }
-      if (bri < 5 || bri > 100) { sendText(r, 400, "Brightness: 5 to 100 %."); return; }
+      const float maxDb = formArg(r, "max").toFloat();
+      const int bri = formArg(r, "bri").toInt();
+      if (maxDb < -80 || maxDb > 10) { r->send(400, "text/plain", "Max level: -80 to +10 dB."); return; }
+      if (bri < 5 || bri > 100) { r->send(400, "text/plain", "Brightness: 5 to 100 %."); return; }
       S.maxLevel = (int16_t)lroundf(maxDb * 10);
       S.brightness = bri;
-      S.offWhenMixerOff = arg(r, "off") == "1";
-      S.reverse = arg(r, "rev") == "1";
+      S.offWhenMixerOff = formArg(r, "off") == "1";
+      S.reverse = formArg(r, "rev") == "1";
     }
     settings::save();
     if (oldLink != S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux)) soundboard::restart();
     sendJson(r, knobJson());
   });
-  server.on("/api/settings/ui", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    sendJson(r, "{\"accent\":\"" + (S.accent.length() ? S.accent : String(ACCENT_DEFAULT)) + "\",\"default\":\"" + ACCENT_DEFAULT + "\"}");
-  });
-  server.on("/api/settings/ui", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    String a = arg(r, "accent"); a.toLowerCase();
-    if (a.length() != 7 || a[0] != '#') { sendText(r, 400, "Use a colour like #4a8fcc."); return; }
-    for (int i = 1; i < 7; i++) if (!isxdigit((unsigned char)a[i])) { sendText(r, 400, "Use a colour like #4a8fcc."); return; }
-    S.accent = a == ACCENT_DEFAULT ? String() : a;
-    settings::save();
-    sendText(r, 200, "OK");
-  });
-
-  // ---- network ----
-  server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) { if (allowed(r)) sendJson(r, net::scanJson()); });
-  server.on("/api/wifi", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    String ssid = arg(r, "ssid"); ssid.trim();
-    sendResult(r, net::join(ssid, arg(r, "pass")));
-  });
-  server.on("/api/hostname", HTTP_POST, [](AsyncWebServerRequest *r) { if (allowed(r)) sendResult(r, net::rename(arg(r, "name"))); });
-  server.on("/api/forget", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    net::forget();
-    sendText(r, 200, "OK");
-  });
-
-  // ---- device ----
-  server.on("/api/restart", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    ota::scheduleRestart(800);
-    sendText(r, 200, "Restarting.");
-  });
-  server.on("/api/factory", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    if (arg(r, "confirm") != "RESET") { sendText(r, 400, "Type RESET to confirm."); return; }
-    settings::factoryReset();
-    ota::scheduleRestart(800);
-    sendText(r, 200, "Settings erased. Restarting with the setup hotspot.");
-  });
-
-  // ---- firmware (same as the soundboard: two slots, confirm after 30 s, switch back) ----
-  server.on("/api/fw", HTTP_GET, [](AsyncWebServerRequest *r) { if (allowed(r)) sendJson(r, ota::infoJson()); });
-  server.on("/api/fw/rollback", HTTP_POST, [](AsyncWebServerRequest *r) { if (allowed(r)) sendResult(r, ota::rollBackNow()); });
-  static String s_updErr;
-  server.on("/api/fw/upload", HTTP_POST,
-    [](AsyncWebServerRequest *r) {
-      if (!allowed(r)) return;
-      if (s_updErr.length()) { sendText(r, 400, s_updErr); return; }
-      ota::scheduleRestart(1500);
-      sendText(r, 200, "Installed. Restarting.");
-    },
-    [](AsyncWebServerRequest *r, const String &fn, size_t index, uint8_t *data, size_t len, bool final) {
-      if (!index) {
-        s_updErr = signedIn(r) ? ota::uploadStart(fn, r->contentLength()) : String("Sign in first.");
-      }
-      if (s_updErr.length()) return;
-      s_updErr = ota::uploadChunk(data, len, index);
-      if (s_updErr.length()) return;
-      if (final) s_updErr = ota::uploadFinish();
-    });
-
-  // ---- backup / restore ----
   server.on("/api/backup", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
     const bool secrets = r->hasParam("secrets") && r->getParam("secrets")->value() == "1";
     AsyncWebServerResponse *res = r->beginResponse(200, "application/json", backupJson(secrets));
-    res->addHeader("Content-Disposition", "attachment; filename=\"" + S.name + "-backup.json\"");
+    res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-backup.json\"");
     r->send(res);
   });
   static String s_body;
   server.on("/api/restore", HTTP_POST,
     [](AsyncWebServerRequest *r) {
-      if (!allowed(r)) { s_body = ""; return; }
       const String e = restore(s_body);
       s_body = "";
-      sendResult(r, e, "Restored. Settings that need it take effect after a restart (it restarts by itself if the network changed).");
+      if (e.length()) r->send(400, "text/plain", e);
+      else r->send(200, "text/plain", "Restored.");
     },
     nullptr,
     [](AsyncWebServerRequest *r, uint8_t *data, size_t len, size_t index, size_t total) {
@@ -391,23 +389,30 @@ void begin() {
       if (total > 4096) return;
       s_body.concat((const char *)data, len);
     });
+}
 
+void begin() {
+  server.addMiddleware(guard);
+  server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/css", TOUCH_CSS, true); });
+  server.on("/nav.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "application/javascript", NAV_JS, true); });
+  addAuthRoutes();
+  addFirmwareRoutes();
+  addNetworkRoutes();
+  addAppearanceRoutes();
+  addKnobRoutes();
+  for (const char *p : PROBE_PATHS)
+    server.on(p, HTTP_ANY, [](AsyncWebServerRequest *r) {
+      if (net::mode() == net::Mode::Hotspot) redirectToPortal(r); else r->send(204);
+    });
   server.onNotFound([](AsyncWebServerRequest *r) {
-    if (net::hotspotOn() && !r->url().startsWith("/api/")) r->redirect("http://" + WiFi.softAPIP().toString() + "/");
-    else sendText(r, 404, "Not found");
+    if (net::mode() == net::Mode::Hotspot && !r->url().startsWith("/api/")) redirectToPortal(r);
+    else r->send(404, "text/plain", "Not found");
   });
   server.begin();
-}
-
-void loop() {
-  ota::loop(true);
-  if (millis() < 5) Serial.print(KNOB_OLD_FW_MARKER);   // never runs; keeps the marker in the image
-}
-
-void clearAdminPassword() {
-  S.adminHash = "";
-  settings::save();
-  signOutAll();
+  s_started = true;
 }
 
 }  // namespace web
+
+// v0.1.x checked uploads for this older marker: keep it in the image so they accept this firmware.
+extern "C" const char KNOB_OLD_FW_MARKER[] __attribute__((used)) = "M400VOLUMEKNOB=" FW_VERSION;

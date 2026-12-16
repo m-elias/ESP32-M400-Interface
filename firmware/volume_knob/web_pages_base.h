@@ -50,6 +50,13 @@
   "b.onpointerup=()=>{if(on&&!rep)step(d);stop();};" \
   "b.onpointerleave=b.onpointercancel=stop;});});}" \
   "document.addEventListener('DOMContentLoaded',steppers);" \
+  "function pwShows(){document.querySelectorAll('input[type=password]:not(.pwx)').forEach(i=>{" \
+  "i.classList.add('pwx');const n=i.nextElementSibling;if(n&&n.tagName=='BUTTON')return;" \
+  "const w=document.createElement('div'),b=document.createElement('button');w.className='row';" \
+  "b.type='button';b.className='touch-button secondary';b.style.cssText='min-height:52px;min-width:84px;padding:10px 16px';b.textContent='Show';" \
+  "b.onclick=()=>{const h=i.type=='password';i.type=h?'text':'password';b.textContent=h?'Hide':'Show';i.focus();};" \
+  "i.before(w);w.append(i,b);});}" \
+  "document.addEventListener('DOMContentLoaded',()=>{pwShows();new MutationObserver(pwShows).observe(document.body,{childList:true,subtree:true});});" \
   "try{history.scrollRestoration='manual';}catch(e){}" \
   "addEventListener('pagehide',()=>{try{sessionStorage.setItem('y:'+location.pathname,scrollY);}catch(e){}});" \
   "addEventListener('load',()=>{let y=0,nav=performance.getEntriesByType('navigation')[0];" \
@@ -65,8 +72,13 @@
 const char NAV_JS[] PROGMEM = R"rawliteral(
 // Volume knob tab bar (the soundboard's, with the knob's tabs). SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
-  const TABS=[['/','Knob','Knob'],['/settings','Settings','Settings'],['/network','Network','Net'],['/update','Update','Update']];
+  const TABS=[['/','Status','Status'],['/settings','Settings','Settings'],['/network','Network','Net'],['/update','Update','Update']];
   const here=location.pathname;
+  // Browser tab: "<device name> - <page>"
+  const PAGE={'/login':'Sign in','/setup':'Setup'}; TABS.forEach(t=>PAGE[t[0]]=t[1]);
+  const setTitle=n=>{ if(n&&PAGE[here]) document.title=n+' - '+PAGE[here]; };
+  if(!/^[0-9.]+$/.test(location.hostname)) setTitle(location.hostname.replace(/\.local$/,''));
+  if(here!='/login'&&here!='/setup') fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)).catch(()=>{});
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);

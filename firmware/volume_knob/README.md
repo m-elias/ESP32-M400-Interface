@@ -51,7 +51,7 @@ on the knob is an extra limit.
 4. The knob joins the network and shows the level. Its pages are then at
    `http://volume-knob.local/`.
 
-The pages look and work like the soundboard's: **Knob** (level, mute, connection),
+The pages look and work like the soundboard's: **Status** (level, mute, connection),
 **Settings** (soundboard link, max level, brightness, screen, knob direction,
 accent colour, admin password, restart, factory reset), **Network** (scan,
 join, device name, pin the connection line to the top) and **Update**

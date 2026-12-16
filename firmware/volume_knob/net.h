@@ -1,26 +1,44 @@
-// Wi-Fi: joins the saved network (the strongest access point when there are several);
-// opens a setup hotspot when there's none or it can't join.
+// ESP32-M400-Interface — network manager: Ethernet first, Wi-Fi station as
+// fallback, setup hotspot when neither works
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "app_config.h"
 #include <Arduino.h>
 
 namespace net {
 
+enum class Mode : uint8_t {
+  Connecting,   // waiting for Ethernet, or trying the saved Wi-Fi network
+  Ethernet,     // wired network up (Wi-Fi station off)
+  Connected,    // joined the saved Wi-Fi network
+  Hotspot       // fallback access point up (still retrying Ethernet / the saved network)
+};
+
+constexpr const char *DEFAULT_HOSTNAME = APP_HOSTNAME;
+
 void begin();
 void loop();
 
-bool online();               // joined the Wi-Fi network
-bool hotspotOn();
-String hotspotName();
-String ip();                 // address on the Wi-Fi network ("" if none)
+Mode mode();
+const char *modeName();
+String hostname();
+String savedSsid();
+String savedPass();       // for backups only
+String hotspotSsid();
+IPAddress ip();          // Ethernet IP, else Wi-Fi station IP, else hotspot IP
+bool wifiLinked();       // Wi-Fi station joined (not used while Ethernet is up)
+int rssi();              // station signal, 0 if not connected
+int hotspotClosesIn();   // seconds until the hotspot closes after joining, -1 if not counting down
 
-// For the Network page (same fields as the soundboard's /api/status):
-// mode, linked, ssid, rssi, bssid, channel, ip, host, hotspot, closesIn.
-String statusFields();
-String scanJson();           // {"scanning":true} until done, then {"networks":[...]}
+// Requests from the web UI. They are applied in loop(), not in the web
+// server's task, so the HTTP reply can go out before Wi-Fi changes.
+void requestConnect(const String &ssid, const String &pass);  // empty pass + same SSID keeps the saved pass
+void requestForget();
+bool setHostname(const String &name);  // validates; returns false if invalid
 
-String join(const String &ssid, const String &pass);   // "" or an error; saves and connects
-String rename(const String &name);                     // "" or an error
-void forget();                                         // forget the network, open the hotspot
+// Scan helper for the UI: returns JSON {"scanning":true} or {"networks":[...]}
+String scanJson();
+
+String jsonEscape(const String &s);
 
 }  // namespace net

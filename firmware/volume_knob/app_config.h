@@ -6,3 +6,5 @@
 #define APP_HOSTNAME        "volume-knob"          // default <name>.local
 #define APP_HOTSPOT_PREFIX  "VolumeKnob-"          // + last 4 hex digits of the MAC
 #define APP_FW_MARKER       "M400KNOB-FW-VERSION"  // must be in every knob firmware image (not the soundboard's)
+#define APP_BANNER          "Volume Knob"          // serial start-up banner
+#define APP_COOKIE          "volknob"              // sign-in cookie name

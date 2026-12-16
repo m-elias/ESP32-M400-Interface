@@ -62,17 +62,31 @@ static void setConn(Conn c, const char *msg = "") {
 static IPAddress s_ip;
 static String s_cookie;
 
-static bool resolve() {
+static IPAddress s_lastIp;   // last address that answered: used if a later look-up fails
+
+// Finds the soundboard's address. Names ending .local are looked up with mDNS twice over
+// (the network library's resolver, then a direct mDNS query, a few tries), since one
+// missed multicast reply is common on Wi-Fi.
+static bool resolve(String &why) {
   String h = S.host; h.trim();
   if (h.startsWith("http://")) h = h.substring(7);
   int slash = h.indexOf('/'); if (slash >= 0) h = h.substring(0, slash);
   if (s_ip.fromString(h)) return true;
+  IPAddress a;
+  if (WiFi.hostByName(h.c_str(), a) == 1 && a != IPAddress()) { s_ip = a; Serial.printf("link: %s is %s\r\n", h.c_str(), a.toString().c_str()); return true; }
   if (h.endsWith(".local")) {
-    IPAddress a = MDNS.queryHost(h.substring(0, h.length() - 6), 2500);
-    if (a != IPAddress()) { s_ip = a; return true; }
-    return false;
+    for (int i = 0; i < 3 && !s_restart; i++) {
+      a = MDNS.queryHost(h.substring(0, h.length() - 6), 1500);
+      if (a != IPAddress()) { s_ip = a; Serial.printf("link: %s is %s (mDNS)\r\n", h.c_str(), a.toString().c_str()); return true; }
+    }
   }
-  return WiFi.hostByName(h.c_str(), s_ip) == 1;
+  if (s_lastIp != IPAddress()) {
+    s_ip = s_lastIp;
+    Serial.printf("link: %s not found, trying its last address %s\r\n", h.c_str(), s_ip.toString().c_str());
+    return true;
+  }
+  why = h + " wasn't found. Try its IP address instead.";
+  return false;
 }
 
 static String urlEnc(const String &s) {
@@ -262,7 +276,9 @@ static void wait(uint32_t ms) {
 
 static void session() {
   setConn(Conn::Finding);
-  if (!resolve()) { setConn(Conn::CantFind); wait(5000); return; }
+  String why;
+  if (!resolve(why)) { setConn(Conn::CantFind, why.c_str()); wait(5000); return; }
+  const String noAnswer = s_ip.toString() + " didn't answer.";
 
   // Sign in (keep the cookie between connections; sign in again only when it's refused).
   String body;
@@ -270,7 +286,7 @@ static void session() {
   if (code != 200 || body.indexOf("\"role\":\"user\"") < 0 && body.indexOf("\"role\":\"admin\"") < 0) {
     s_cookie = "";
     code = http("POST", "/api/login", "name=" + urlEnc(S.user) + "&pw=" + urlEnc(S.userPw), body);
-    if (code == 0) { setConn(Conn::CantFind); wait(5000); return; }
+    if (code == 0) { s_lastIp = IPAddress(); setConn(Conn::CantFind, noAnswer.c_str()); wait(5000); return; }
     if (code != 200 || !s_cookie.length()) {
       // A new or reset account's password is its name until it's changed: try that,
       // then set the knob's own password on it (below).
@@ -300,14 +316,15 @@ static void session() {
     code = http("GET", "/api/me", "", body);
   }
 
-  if (!wsOpen()) { s_cookie = ""; setConn(Conn::CantFind); wait(3000); return; }
+  if (!wsOpen()) { s_cookie = ""; setConn(Conn::CantFind, noAnswer.c_str()); wait(3000); return; }
+  s_lastIp = s_ip;
   wsSend("w:" + String(S.aux));
   { std::lock_guard<std::mutex> lk(mtx); s_st.upSince = millis(); s_st.level = LEVEL_UNKNOWN; s_st.muted = -1; }
   setConn(Conn::Up);
   s_lastMsg = millis();
   uint32_t lastSend = 0;
 
-  while (!s_restart && net::online()) {
+  while (!s_restart && net::wifiLinked()) {
     String msg; bool got;
     if (!wsPoll(msg, got)) break;
     if (got) { handle(msg); if (status().conn != Conn::Up) { wait(10000); break; } continue; }
@@ -329,7 +346,7 @@ static void session() {
 static void task(void *) {
   for (;;) {
     if (s_restart) { s_restart = false; s_cookie = ""; ws.stop(); }
-    if (!net::online()) { setConn(Conn::NoWifi); delay(500); continue; }
+    if (!net::wifiLinked()) { setConn(Conn::NoWifi); delay(500); continue; }
     if (!S.userPw.length()) { setConn(Conn::BadLogin, "No password set for the knob's account"); wait(2000); continue; }
     session();
     if (status().conn == Conn::Up) setConn(Conn::Finding);

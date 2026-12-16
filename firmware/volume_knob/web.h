@@ -1,4 +1,4 @@
-// The knob's own web page: settings, status, and firmware updates.
+// The knob's web pages (same server set-up, sign-in and network pages as the soundboard).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Arduino.h>
@@ -6,7 +6,7 @@
 namespace web {
 
 void begin();
-void loop();          // restarts after an update, confirms new firmware
-void clearAdminPassword();   // forgotten password: the pages ask for a new one
+void loop();
+bool started();
 
 }  // namespace web

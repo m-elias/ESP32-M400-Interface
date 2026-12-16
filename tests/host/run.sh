@@ -17,7 +17,7 @@ out/test
 g++ -std=c++17 -O1 -Wall -I../../firmware/volume_knob -o out/knob_steps knob_steps_test.cpp
 out/knob_steps
 # The knob uses copies of the soundboard's stylesheet and firmware-update code: keep them identical
-for f in web_styles.h ota.h ota.cpp; do
+for f in web_styles.h ota.h ota.cpp net.h net.cpp captive_dns.h captive_dns.cpp auth.h auth.cpp eth.h users.h; do
   cmp -s "../../firmware/m400_interface/$f" "../../firmware/volume_knob/$f" ||
     { echo "FAIL firmware/volume_knob/$f differs from firmware/m400_interface/$f (copy it over)"; exit 1; }
 done

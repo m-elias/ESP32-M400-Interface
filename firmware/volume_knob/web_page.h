@@ -6,7 +6,7 @@
 #define H2 "<h2 style=\"color:#2c3e50;border-color:#ecf0f1\">"
 
 // ---- Knob: what it's doing ----
-static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD(APP_NAME) R"rawliteral(
+static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
   <div class="card">
@@ -149,7 +149,7 @@ async function setAdmin(){
   const next=$('nw').value;
   if(next.length<8){msg('Use at least 8 characters.',false);return;}
   if(next!==$('nw2').value){msg('The new passwords don\'t match.',false);return;}
-  const r=await post('/api/admin',{current:$('cur').value,next});
+  const r=await post('/api/users/admin',{current:$('cur').value,next});
   msg(r.ok?'Admin password changed.':r.text,r.ok);
   if(r.ok){$('cur').value='';$('nw').value='';$('nw2').value='';}
 }
@@ -157,7 +157,7 @@ async function restart(){ const r=await post('/api/restart',{}); msg(r.ok?'Resta
 async function factoryReset(){
   const c=prompt('This erases ALL settings, including Wi-Fi and the admin password. Type RESET to confirm.');
   if(c===null)return;
-  const r=await post('/api/factory',{confirm:c.trim().toUpperCase()});
+  const r=await post('/api/users/factoryreset',{confirm:c.trim().toUpperCase()});
   if(!r.ok){msg(r.text,false);return;}
   msg('Erasing and restarting. Join the )rawliteral" APP_HOTSPOT_PREFIX R"rawliteral(… hotspot and open http://192.168.4.1/ to set it up again.',true);
 }
@@ -186,11 +186,7 @@ static const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawl
     )rawliteral" H2 R"rawliteral(Sign in</h2>
     <div class="form-group">
       <label for="pw">Password</label>
-      <div class="row">
-        <input type="password" id="pw" maxlength="64" autocomplete="current-password">
-        <button class="touch-button secondary" type="button" style="min-height:52px;padding:10px 16px"
-                id="pwShow" onclick="const p=$('pw');p.type=p.type=='password'?'text':'password';this.textContent=p.type=='password'?'Show':'Hide';p.focus()">Show</button>
-      </div>
+      <input type="password" id="pw" maxlength="64" autocomplete="current-password">
       <p class="hint">Admin password.</p>
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
