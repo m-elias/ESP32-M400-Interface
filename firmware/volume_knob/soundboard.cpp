@@ -168,7 +168,10 @@ static bool readExact(uint8_t *d, size_t n, uint32_t ms = 1500) {
   return true;
 }
 
+static String s_wsReply;   // first line of a refused live-connection reply
+
 static bool wsOpen() {
+  s_wsReply = "";
   ws.stop();
   ws.setTimeout(4);
   if (!ws.connect(s_ip, 80, 3000)) return false;
@@ -184,7 +187,7 @@ static bool wsOpen() {
   ws.print("GET /ws HTTP/1.1\r\nHost: " + S.host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
            "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nCookie: " + s_cookie + "\r\n\r\n");
   String line = ws.readStringUntil('\n');
-  if (line.indexOf(" 101") < 0) { ws.stop(); return false; }
+  if (line.indexOf(" 101") < 0) { line.trim(); s_wsReply = line; ws.stop(); return false; }
   while (ws.connected()) { line = ws.readStringUntil('\n'); line.trim(); if (!line.length()) break; }
   s_rx = ""; s_rxOp = 0;
   return true;
@@ -278,7 +281,7 @@ static void session() {
   setConn(Conn::Finding);
   String why;
   if (!resolve(why)) { setConn(Conn::CantFind, why.c_str()); wait(5000); return; }
-  const String noAnswer = s_ip.toString() + " didn't answer.";
+  const String noAnswer = s_ip.toString() + " didn't answer the sign-in.";
 
   // Sign in (keep the cookie between connections; sign in again only when it's refused).
   String body;
@@ -316,7 +319,17 @@ static void session() {
     code = http("GET", "/api/me", "", body);
   }
 
-  if (!wsOpen()) { s_cookie = ""; setConn(Conn::CantFind, noAnswer.c_str()); wait(3000); return; }
+  if (!wsOpen()) {
+    // Keep the sign-in unless it was refused: signing in again every few seconds
+    // would fill the soundboard's sign-in list.
+    if (s_wsReply.indexOf(" 401") >= 0 || s_wsReply.indexOf(" 403") >= 0) s_cookie = "";
+    const String m = s_wsReply.length() ? "Live connection refused: " + s_wsReply
+                                        : s_ip.toString() + " signed in, but no live connection.";
+    Serial.printf("link: live connection failed: %s\r\n", m.c_str());
+    setConn(Conn::CantFind, m.c_str());
+    wait(5000);
+    return;
+  }
   s_lastIp = s_ip;
   wsSend("w:" + String(S.aux));
   { std::lock_guard<std::mutex> lk(mtx); s_st.upSince = millis(); s_st.level = LEVEL_UNKNOWN; s_st.muted = -1; }
