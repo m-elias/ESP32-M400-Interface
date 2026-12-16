@@ -74,11 +74,11 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
 (function(){
   const TABS=[['/','Status','Status'],['/settings','Settings','Settings'],['/network','Network','Net'],['/update','Update','Update']];
   const here=location.pathname;
-  // Browser tab: "<device name> - <page>"
+  // Browser tab: "<page> - <device name>"
   const PAGE={'/login':'Sign in','/setup':'Setup'}; TABS.forEach(t=>PAGE[t[0]]=t[1]);
-  const setTitle=n=>{ if(n&&PAGE[here]) document.title=n+' - '+PAGE[here]; };
+  const setTitle=n=>{ if(n&&PAGE[here]) document.title=PAGE[here]+' - '+n; };
   if(!/^[0-9.]+$/.test(location.hostname)) setTitle(location.hostname.replace(/\.local$/,''));
-  if(here!='/login'&&here!='/setup') fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)).catch(()=>{});
+  else if(here!='/login'&&here!='/setup') fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)).catch(()=>{});
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);
