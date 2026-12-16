@@ -450,7 +450,11 @@ const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawliteral(
     </div>
     <div class="form-group">
       <label for="pw">Password</label>
-      <input type="password" id="pw" maxlength="64" autocomplete="current-password">
+      <div class="row">
+        <input type="password" id="pw" maxlength="64" autocomplete="current-password">
+        <button class="touch-button secondary" type="button" style="min-height:52px;padding:10px 16px"
+                id="pwShow" onclick="const p=$('pw');p.type=p.type=='password'?'text':'password';this.textContent=p.type=='password'?'Show':'Hide';p.focus()">Show</button>
+      </div>
       <p class="hint" id="pwHint">Admin password.</p>
     </div>
     <button class="touch-button" id="go" onclick="login()">Sign in</button>
