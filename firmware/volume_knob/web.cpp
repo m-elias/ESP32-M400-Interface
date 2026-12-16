@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.h"
+#include "web_styles.h"
 #include "web_page.h"
 #include "settings.h"
 #include "net.h"
@@ -145,10 +146,20 @@ void begin() {
   if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &st) == ESP_OK)
     s_pendingVerify = st == ESP_OTA_IMG_PENDING_VERIFY;
 
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (!allowed(r)) return;
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/html", (const uint8_t *)PAGE, strlen(PAGE));
-    res->addHeader("Cache-Control", "no-store");
+  auto page = [](const char *html) {
+    return [html](AsyncWebServerRequest *r) {
+      if (!allowed(r)) return;
+      AsyncWebServerResponse *res = r->beginResponse(200, "text/html", (const uint8_t *)html, strlen(html));
+      res->addHeader("Cache-Control", "no-store");
+      r->send(res);
+    };
+  };
+  server.on("/", HTTP_GET, page(STATUS_PAGE));
+  server.on("/settings", HTTP_GET, page(SETTINGS_PAGE));
+  server.on("/update", HTTP_GET, page(UPDATE_PAGE));
+  server.on("/touch.css", HTTP_GET, [](AsyncWebServerRequest *r) {     // the soundboard's stylesheet
+    AsyncWebServerResponse *res = r->beginResponse(200, "text/css", (const uint8_t *)TOUCH_CSS, strlen(TOUCH_CSS));
+    res->addHeader("Cache-Control", "max-age=86400");
     r->send(res);
   });
   server.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *r) {

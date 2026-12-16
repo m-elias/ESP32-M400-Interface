@@ -1,127 +1,213 @@
-// The knob's settings page (one page: status, settings, update).
+// The knob's web pages: Knob (status), Settings, Update. Same look as the soundboard:
+// its stylesheet (web_styles.h, a copy kept identical by tests/host/run.sh) and tab bar.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "config.h"
 
-static const char PAGE[] = R"rawliteral(<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Volume knob</title>
-<style>
-:root{--bg:#0b0f14;--card:#151c26;--line:#263040;--text:#eef2f6;--dim:#9aa4b2;--accent:#3b82f6;--warn:#f5b740;--bad:#ff6b6b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:560px;margin:0 auto;padding:16px}
-h1{font-size:22px;margin:4px 0 14px;text-align:center}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
-h2{font-size:17px;margin:0 0 12px;text-align:center;color:var(--dim);font-weight:600}
-.row{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
-.row:last-child{border:0}.row span:first-child{color:var(--dim)}
-label{display:block;margin:10px 0 4px;color:var(--dim);font-size:14px}
-input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#0e141c;color:var(--text);font-size:16px}
-.check{display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text);font-size:16px}.check input{width:22px;height:22px}
-button{width:100%;min-height:46px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;margin-top:14px;cursor:pointer}
-button.second{background:#2a3546}
-.hint{color:var(--dim);font-size:13px;margin:6px 0 0}
-.msg{text-align:center;margin-top:10px;min-height:1.4em}
-.ok{color:#5fd38d}.bad{color:var(--bad)}.warn{color:var(--warn)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-progress{width:100%;margin-top:10px}
-</style></head><body><main>
-<h1 id="title">Volume knob</h1>
+// Shared <head> and tab bar. The script keeps the soundboard's helpers: the "lost contact"
+// banner and the − / + buttons on number fields.
+#define KNOB_HEAD(title) \
+  "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>" \
+  "<meta name='viewport' content='width=device-width, initial-scale=1.0'><meta name='theme-color' content='#111827'>" \
+  "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
+  "<script>" \
+  "const $=id=>document.getElementById(id);" \
+  "function lostContact(on){let b=$('lostBanner');if(!on&&!b)return;" \
+  "if(!b){b=document.createElement('div');b.id='lostBanner';b.className='status error';" \
+  "b.style.cssText='position:sticky;top:0;z-index:9';" \
+  "b.textContent='Lost contact with the knob. Retrying\u2026';document.body.prepend(b);}" \
+  "b.style.display=on?'block':'none';}" \
+  "{const f=window.fetch;window.fetch=async(u,o={})=>{" \
+  "if(!o.signal)o={...o,signal:AbortSignal.timeout(6000)};let r;" \
+  "try{r=await f(u,o);}catch(e){lostContact(true);throw e;}lostContact(false);return r;};}" \
+  "function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}" \
+  "async function post(url,body){try{const r=await fetch(url,{method:'POST',body});const t=await r.text();msg(t,r.ok);return r.ok;}" \
+  "catch(e){msg('No answer from the knob',false);return false;}}" \
+  "function steppers(){document.querySelectorAll('input[type=number]:not(.stepped)').forEach(inp=>{" \
+  "inp.classList.add('stepped');const w=document.createElement('div');w.className='stepper';" \
+  "inp.parentNode.insertBefore(w,inp);const dn=document.createElement('button'),up=document.createElement('button');" \
+  "dn.type=up.type='button';dn.textContent='\u2212';up.textContent='+';w.append(dn,inp,up);" \
+  "const step=d=>{const s=parseFloat(inp.step)||1,mn=inp.min===''?-1e9:+inp.min,mx=inp.max===''?1e9:+inp.max;" \
+  "let v=inp.value===''?0:parseFloat(inp.value);v=Math.min(mx,Math.max(mn,Math.round((v+d*s)/s)*s));inp.value=+v.toFixed(3);};" \
+  "dn.onclick=()=>step(-1);up.onclick=()=>step(1);});}" \
+  "document.addEventListener('DOMContentLoaded',()=>{steppers();" \
+  "const T=[['/','Knob'],['/settings','Settings'],['/update','Update']];" \
+  "const n=document.createElement('nav');n.className='tabbar';" \
+  "n.innerHTML='<div class=\"tabs\">'+T.map(t=>'<a href=\"'+t[0]+'\"'+(t[0]==location.pathname?' class=\"on\"':'')+'>'+t[1]+'</a>').join('')+'</div>';" \
+  "document.body.prepend(n);});" \
+  "function db(t){if(t===null||t===undefined)return'\u2014';if(t==='INF')return'\u2212\u221e dB';" \
+  "return(t/10).toFixed(t%10?1:0).replace('-','\u2212')+' dB';}" \
+  "function sigHtml(r){if(!r)return '\u2014';" \
+  "const L=r>=-55?['Excellent','#27ae60']:r>=-67?['Good','#7cb342']:r>=-75?['Weak','#f39c12']:['Poor','#e74c3c'];" \
+  "const w=Math.max(5,Math.min(100,(r+90)*2));" \
+  "return '<span class=\"sig\"><span class=\"sigbar\"><i style=\"width:'+w+'%;background:'+L[1]+'\"></i></span>'+L[0]+' \u00b7 '+r+' dBm</span>';}" \
+  "</script></head>"
 
-<div class="card"><h2>Status</h2>
-<div class="row"><span>Soundboard</span><span id="conn">…</span></div>
-<div class="row"><span>Mixer</span><span id="mixer">…</span></div>
-<div class="row"><span>Level</span><span id="level">…</span></div>
-<div class="row"><span>Wi-Fi</span><span id="wifi">…</span></div>
-<div class="row"><span>Firmware</span><span id="fw">…</span></div>
-</div>
+#define H2 "<h2 style=\"color:#2c3e50;border-color:#ecf0f1\">"
 
-<form class="card" id="f"><h2>Settings</h2>
-<label for="ssid">Wi-Fi network</label><input id="ssid" name="ssid" autocomplete="off">
-<label for="wpw">Wi-Fi password</label><input id="wpw" name="wpw" type="password" autocomplete="new-password">
-<p class="hint" id="wpwHint"></p>
-<label for="host">Soundboard address</label><input id="host" name="host" placeholder="soundboard.local">
-<div class="two">
-<div><label for="user">Account name</label><input id="user" name="user" autocomplete="off"></div>
-<div><label for="aux">Mix (AUX)</label><select id="aux" name="aux"></select></div>
+// ---- Knob: what it's doing ----
+static const char STATUS_PAGE[] = KNOB_HEAD("Volume knob") R"rawliteral(
+<body><div class="container">
+  <div id="msg" class="status"></div>
+  <h1 id="title">Volume knob</h1>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Mix</h2>
+    <div class="tiles">
+      <div class="status-item"><span>Level</span><span id="level">…</span></div>
+      <div class="status-item"><span>Mute</span><span id="mute">…</span></div>
+      <div class="status-item"><span>Mix</span><span id="aux">…</span></div>
+      <div class="status-item"><span>Max level</span><span id="max">…</span></div>
+    </div>
+  </div>
+  <div class="card-cols">
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Soundboard</h2>
+    <div class="status-item"><span>Connection</span><span id="conn">…</span></div>
+    <div class="status-item"><span>Mixer</span><span id="mixer">…</span></div>
+    <div class="status-item"><span>Address</span><span id="host">…</span></div>
+    <div class="status-item"><span>Account</span><span id="user">…</span></div>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Network</h2>
+    <div class="status-item"><span>Wi-Fi</span><span id="ssid">…</span></div>
+    <div class="status-item"><span>Signal</span><span id="sig">…</span></div>
+    <div class="status-item"><span>Address</span><span id="ip">…</span></div>
+    <div class="status-item"><span>Firmware</span><span id="fw">…</span></div>
+  </div>
+  </div>
 </div>
-<label for="upw">Account password</label><input id="upw" name="upw" type="password" autocomplete="new-password">
-<p class="hint">The musician account on the soundboard, allowed only this mix. Choose a new password here (4–32 letters and numbers, not the name): when the account is new or its password was reset, the knob sets it to this one by itself.</p>
-<div class="two">
-<div><label for="max">Max level (dB)</label><input id="max" name="max" type="number" min="-80" max="10" step="0.5"></div>
-<div><label for="bri">Brightness (%)</label><input id="bri" name="bri" type="number" min="5" max="100" step="5"></div>
-</div>
-<p class="hint">The knob can't go above Max level. The foyer's loudest level is best set on the M-400 (the aux output's attenuation).</p>
-<label class="check"><input type="checkbox" id="off" name="off" value="1">Screen off while the mixer is off</label>
-<label class="check"><input type="checkbox" id="rev" name="rev" value="1">Reverse the knob's direction</label>
-<label for="name">Knob name (name.local)</label><input id="name" name="name" autocomplete="off">
-<label for="apw">Admin password for this page</label><input id="apw" name="apw" type="password" autocomplete="new-password">
-<p class="hint" id="apwHint"></p>
-<button type="submit">Save</button>
-<p class="msg" id="saveMsg"></p>
-</form>
-
-<div class="card"><h2>Update</h2>
-<input type="file" id="file" accept=".bin">
-<p class="hint">Choose the volume knob's <b>-ota.bin</b> file. Settings are kept.</p>
-<button id="upd" class="second" type="button">Update firmware</button>
-<progress id="prog" max="100" value="0" hidden></progress>
-<p class="msg" id="updMsg"></p>
-</div>
-
-<div class="card"><h2>Device</h2>
-<button class="second" type="button" id="restart">Restart</button>
-<label for="confirm">Erase all settings (type RESET)</label><input id="confirm" autocomplete="off">
-<button class="second" type="button" id="factory">Erase settings</button>
-<p class="msg" id="devMsg"></p>
-</div>
-</main>
 <script>
-const $=id=>document.getElementById(id);
-let filled=false;
-for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
-function db(t){if(t===null)return'—';if(t==='INF')return'−∞ dB';return(t/10).toFixed(t%10?1:0).replace('-','−')+' dB';}
 async function refresh(){
   try{
-    const j=await (await fetch('/api/status',{cache:'no-store'})).json();
+    const j=await (await fetch('/api/status',{cache:'no-store'})).json(), s=j.s;
     $('title').textContent=j.name+'.local';
-    $('conn').textContent=j.conn+(j.msg?': '+j.msg:'');$('conn').className=j.up?'ok':'bad';
-    $('mixer').textContent=!j.up?'—':j.mixerOk?(j.sim?'Simulated':'Answering'):'Not answering';
-    $('mixer').className=!j.up?'':j.mixerOk?(j.sim?'warn':'ok'):'bad';
-    $('level').textContent=j.up?(j.muted==1?'Muted ('+db(j.level)+')':db(j.level)):'—';
-    $('wifi').textContent=j.ip?(j.ip+' ('+j.rssi+' dBm)'):(j.hotspot?'Setup hotspot '+j.hotspot:'Not connected');
-    $('fw').textContent=j.fw;
-    if(!filled){
-      const s=j.s;filled=true;
-      $('ssid').value=s.ssid;$('host').value=s.host;$('user').value=s.user;$('aux').value=s.aux;
-      $('max').value=s.max/10;$('bri').value=s.bri;$('off').checked=s.off;$('rev').checked=s.rev;$('name').value=j.name;
-      $('wpwHint').textContent=s.wpwSet?'Saved. Leave empty to keep it.':'';
-      $('upw').placeholder=s.upwSet?'Saved. Leave empty to keep it.':'Not set';
-      $('apwHint').textContent=s.apwSet?'Set. Leave empty to keep it.':'Not set: anyone on this network can change these settings.';
-      if(!s.apwSet)$('apwHint').className='hint warn';
-    }
-  }catch(e){$('conn').textContent='No answer from the knob';$('conn').className='bad';}
+    $('level').textContent=j.up?db(j.level):'—';
+    $('mute').innerHTML=!j.up||j.muted<0?'—':j.muted==1?'<span class="badge warn">Muted</span>':'<span class="badge ok">On</span>';
+    $('aux').textContent='AUX '+s.aux;
+    $('max').textContent=s.max>=100?'+10 dB (no limit)':db(s.max);
+    $('conn').innerHTML='<span class="dot '+(j.up?'ok':'bad')+'"></span>'+j.conn+(j.msg?': '+j.msg:'');
+    $('mixer').innerHTML=!j.up?'—':j.mixerOk?(j.sim?'<span class="badge warn">Simulated</span>':'<span class="badge ok">Answering</span>'):'<span class="badge warn">Not answering</span>';
+    $('host').textContent=s.host;$('user').textContent=s.user;
+    $('ssid').textContent=j.ip?s.ssid:(j.hotspot?'Setup hotspot '+j.hotspot:'Not connected');
+    $('sig').innerHTML=j.ip?sigHtml(j.rssi):'—';
+    $('ip').textContent=j.ip||'—';$('fw').textContent=j.fw;
+  }catch(e){}
 }
-async function post(url,body,out){
-  out.textContent='…';out.className='msg';
-  try{const r=await fetch(url,{method:'POST',body});const t=await r.text();out.textContent=t;out.className='msg '+(r.ok?'ok':'bad');return r.ok;}
-  catch(e){out.textContent='No answer from the knob';out.className='msg bad';return false;}
-}
-$('f').onsubmit=async e=>{e.preventDefault();
-  const b=new URLSearchParams(new FormData($('f')));if(!$('off').checked)b.set('off','0');if(!$('rev').checked)b.set('rev','0');
-  if(await post('/api/settings',b,$('saveMsg'))){$('wpw').value='';$('upw').value='';$('apw').value='';filled=false;refresh();}
-};
-$('restart').onclick=()=>post('/api/restart',new URLSearchParams(),$('devMsg'));
-$('factory').onclick=()=>post('/api/factory',new URLSearchParams({confirm:$('confirm').value}),$('devMsg'));
-$('upd').onclick=()=>{
-  const f=$('file').files[0];if(!f){$('updMsg').textContent='Choose a file first.';return;}
-  const fd=new FormData();fd.append('file',f,f.name);
-  const x=new XMLHttpRequest();$('prog').hidden=false;$('updMsg').textContent='Uploading…';$('updMsg').className='msg';
-  x.upload.onprogress=e=>{if(e.lengthComputable)$('prog').value=e.loaded*100/e.total;};
-  x.onload=()=>{$('updMsg').textContent=x.responseText;$('updMsg').className='msg '+(x.status==200?'ok':'bad');
-    if(x.status==200)setTimeout(()=>location.reload(),9000);};
-  x.onerror=()=>{$('updMsg').textContent='Upload failed';$('updMsg').className='msg bad';};
-  x.open('POST','/api/update');x.send(fd);
-};
 refresh();setInterval(refresh,2000);
+</script></body></html>)rawliteral";
+
+// ---- Settings ----
+static const char SETTINGS_PAGE[] = KNOB_HEAD("Settings - Volume knob") R"rawliteral(
+<body><div class="container">
+  <div id="msg" class="status"></div>
+  <form id="f" onsubmit="return false">
+  <div class="card-cols">
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Soundboard</h2>
+    <div class="form-group"><label for="host">Address</label><input type="text" id="host" name="host" placeholder="soundboard.local"></div>
+    <div class="form-group"><label for="user">Account name</label><input type="text" id="user" name="user" autocomplete="off"></div>
+    <div class="form-group"><label for="upw">Account password</label><input type="password" id="upw" name="upw" autocomplete="new-password"></div>
+    <p class="hint">A musician on the soundboard's Users page, allowed only this mix. Pick a new password here (4–32 letters and numbers, not the name): when the account is new or its password was reset, the knob sets it to this one by itself.</p>
+    <div class="form-group"><label for="aux">Mix</label><select id="aux" name="aux"></select></div>
+    <button class="touch-button" type="button" onclick="save()">Save</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Knob</h2>
+    <div class="form-group"><label for="max">Max level (dB)</label><input type="number" id="max" name="max" min="-80" max="10" step="1"></div>
+    <p class="hint">The knob can't turn the mix above this. The room's loudest level is best set on the M-400, by attenuating the AUX output.</p>
+    <div class="form-group"><label for="bri">Brightness (%)</label><input type="number" id="bri" name="bri" min="5" max="100" step="5"></div>
+    <p class="hint">Also on the knob: hold the push for 2 seconds.</p>
+    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0">
+      <span>Screen off while the mixer is off</span><input type="checkbox" id="off" name="off" value="1" style="width:28px;height:28px;flex:none"></label>
+    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0">
+      <span>Reverse the knob's direction</span><input type="checkbox" id="rev" name="rev" value="1" style="width:28px;height:28px;flex:none"></label>
+    <button class="touch-button" type="button" onclick="save()">Save</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Wi-Fi</h2>
+    <div class="form-group"><label for="ssid">Network</label><input type="text" id="ssid" name="ssid" autocomplete="off"></div>
+    <div class="form-group"><label for="wpw">Password</label><input type="password" id="wpw" name="wpw" autocomplete="new-password"></div>
+    <p class="hint">With several access points on one network, the knob joins the strongest.</p>
+    <button class="touch-button" type="button" onclick="save()">Save</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Device</h2>
+    <div class="form-group"><label for="name">Name (name.local)</label><input type="text" id="name" name="name" autocomplete="off"></div>
+    <div class="form-group"><label for="apw">Admin password for these pages</label><input type="password" id="apw" name="apw" autocomplete="new-password"></div>
+    <p class="hint" id="apwHint"></p>
+    <button class="touch-button" type="button" onclick="save()">Save</button>
+  </div>
+  </div>
+  </form>
+</div>
+<script>
+for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
+async function load(){
+  try{
+    const j=await (await fetch('/api/status',{cache:'no-store'})).json(), s=j.s;
+    $('host').value=s.host;$('user').value=s.user;$('aux').value=s.aux;$('ssid').value=s.ssid;
+    $('max').value=s.max/10;$('bri').value=s.bri;$('off').checked=s.off;$('rev').checked=s.rev;$('name').value=j.name;
+    $('upw').value='';$('wpw').value='';$('apw').value='';
+    $('upw').placeholder=s.upwSet?'Saved (leave empty to keep)':'Not set';
+    $('wpw').placeholder=s.wpwSet?'Saved (leave empty to keep)':'';
+    $('apw').placeholder=s.apwSet?'Set (leave empty to keep)':'Not set';
+    $('apwHint').textContent=s.apwSet?'Sign in to these pages as "admin" with this password.':'Not set: anyone on the network can change these settings.';
+  }catch(e){}
+}
+async function save(){
+  const b=new URLSearchParams(new FormData($('f')));
+  b.set('off',$('off').checked?'1':'0');b.set('rev',$('rev').checked?'1':'0');
+  if(await post('/api/settings',b)) load();
+}
+load();
+</script></body></html>)rawliteral";
+
+// ---- Update ----
+static const char UPDATE_PAGE[] = KNOB_HEAD("Update - Volume knob") R"rawliteral(
+<body><div class="container">
+  <div id="msg" class="status"></div>
+  <div class="card">
+    <div class="tiles">
+      <div class="status-item"><span>Running</span><span id="ver">…</span></div>
+      <div class="status-item"><span>Board</span><span>Elecrow CrowPanel 2.1"</span></div>
+    </div>
+  </div>
+  <div class="card-cols">
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Install an update</h2>
+    <div class="form-group">
+      <label>Firmware file (.bin)</label>
+      <input type="file" id="file" accept=".bin,application/octet-stream" style="display:none"
+             onchange="$('fileName').textContent=this.files[0]?this.files[0].name:'No file chosen'">
+      <button class="touch-button secondary" type="button" style="display:flex;width:fit-content;margin:0 auto" onclick="$('file').click()">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="white" style="margin-right:8px" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6m4 18H6V4h7v5h5v11Z"/></svg>Choose file</button>
+      <p class="file-name" id="fileName">No file chosen</p>
+      <p class="hint">Use the volume knob's <b>-ota.bin</b> file. The -usb.bin file is for USB flashing only. Settings are kept.</p>
+    </div>
+    <div class="progress" id="progWrap" style="display:none"><div class="bar" id="bar"></div></div>
+    <p class="hint" id="progText"></p>
+    <button class="touch-button" id="upBtn" type="button" onclick="upload()">Upload &amp; install</button>
+  </div>
+  <div class="card">
+    )rawliteral" H2 R"rawliteral(Device</h2>
+    <button class="touch-button secondary" type="button" onclick="post('/api/restart',new URLSearchParams())">Restart</button>
+    <div class="form-group" style="margin-top:16px"><label for="confirm">Erase all settings: type RESET</label><input type="text" id="confirm" autocomplete="off"></div>
+    <button class="touch-button danger" type="button" onclick="post('/api/factory',new URLSearchParams({confirm:$('confirm').value}))">Erase settings</button>
+    <p class="hint">Afterwards the knob opens its setup hotspot again.</p>
+  </div>
+  </div>
+</div>
+<script>
+fetch('/api/status',{cache:'no-store'}).then(r=>r.json()).then(j=>$('ver').textContent=j.fw).catch(()=>{});
+function upload(){
+  const f=$('file').files[0];if(!f){msg('Choose a file first.',false);return;}
+  const fd=new FormData();fd.append('file',f,f.name);
+  const x=new XMLHttpRequest();$('progWrap').style.display='';$('upBtn').disabled=true;$('progText').textContent='Uploading…';
+  x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded*100/e.total);$('bar').style.width=p+'%';$('progText').textContent='Uploading… '+p+'%';}};
+  x.onload=()=>{$('upBtn').disabled=false;msg(x.responseText,x.status==200);
+    if(x.status==200){$('progText').textContent='Restarting…';setTimeout(()=>location.reload(),9000);}};
+  x.onerror=()=>{$('upBtn').disabled=false;msg('Upload failed',false);};
+  x.open('POST','/api/update');x.send(fd);
+}
 </script></body></html>)rawliteral";
