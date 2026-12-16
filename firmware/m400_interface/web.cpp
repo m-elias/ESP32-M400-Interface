@@ -222,6 +222,12 @@ struct Client {
 static constexpr int MAX_PAGES = 12;
 static Client     s_cl[MAX_PAGES];
 static std::mutex s_clMtx;
+// Sign-outs also close the live connections they cover (done in wsLoop): a page
+// or the dial that was already connected must sign in again too.
+static volatile bool     s_dropAll = false;
+static volatile uint32_t s_dropUsers = 0;        // bit per musician slot
+static_assert(users::MAX <= 32, "s_dropUsers has a bit per musician");
+static void dropUser(int id) { if (id >= 0 && id < users::MAX) s_dropUsers |= 1UL << id; }
 
 static Client *clientFor(uint32_t id, bool create) {   // s_clMtx held
   for (auto &c : s_cl) if (c.id == id) return &c;
@@ -304,8 +310,13 @@ static void wsLoop() {
   static uint32_t lastRun = 0, lastCleanup = 0;
   const uint32_t now = millis();
   if (now - lastCleanup > 1000) { lastCleanup = now; ws.cleanupClients(MAX_PAGES); }
-  if (!ws.count() || now - lastRun < 50) return;
+  if (now - lastRun < 50) return;
   lastRun = now;
+  // Sign-outs since the last pass (taken even with nothing open, so they never hit a later connection).
+  const bool dropAll = s_dropAll;
+  const uint32_t dropUsers = s_dropUsers;
+  s_dropAll = false; s_dropUsers = 0;
+  if (!ws.count()) return;
   const uint32_t nv = mixer::namesVersion();
   std::lock_guard<std::mutex> lk(s_clMtx);
   bool polls = false;
@@ -315,6 +326,7 @@ static void wsLoop() {
     if (!cl.id) continue;
     AsyncWebSocketClient *c = ws.client(cl.id);
     if (!c) { mixer::unwatch(cl.id); cl.id = 0; continue; }
+    if (dropAll || (cl.user >= 0 && (dropUsers >> cl.user) & 1)) { mixer::unwatch(cl.id); c->close(); cl.id = 0; continue; }
     if (cl.user >= 0 && cl.usersVer != users::version()) {   // their account changed
       cl.usersVer = users::version();
       if (!users::valid(cl.user, cl.gen)) { mixer::unwatch(cl.id); c->close(); cl.id = 0; continue; }
@@ -646,6 +658,7 @@ static void addAuthRoutes() {
   });
   server.on("/api/users/signoutall", HTTP_POST, [](AsyncWebServerRequest *r) {
     auth::signOutAll();
+    s_dropAll = true;
     r->send(200, "text/plain", "ok");
   });
   // GET only, so it can't swallow the POST /api/users/... routes.
@@ -726,7 +739,9 @@ static void addUserRoutes() {
     sendResult(r, e);
   });
   server.on("/api/users/signout", HTTP_POST, [](AsyncWebServerRequest *r) {
-    auth::signOutUser(intArg(r, "id", -1));
+    const int id = intArg(r, "id", -1);
+    auth::signOutUser(id);
+    dropUser(id);
     r->send(200, "text/plain", "ok");
   });
   // Restore: clear, then import each musician from the backup file.
