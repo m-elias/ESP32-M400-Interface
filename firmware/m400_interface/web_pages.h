@@ -859,8 +859,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mute at M-400 power-up</h2>
     <p class="hint">These auxes are muted every time the M-400 powers up. Turning the soundboard off and on doesn't mute anything while the M-400 stays on.</p>
     <div class="auxgrid" id="puAux"></div>
-    <div style="text-align:center"><span class="badge warn" id="puDirty" style="display:none">Not saved</span></div>
     <button class="touch-button" id="puSave" style="display:block;margin:10px auto 0" onclick="savePu()" disabled>Save power-up mutes</button>
+    <div style="text-align:center;margin-top:6px"><span class="badge warn" id="puDirty" style="display:none">Not saved</span></div>
   </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Unmute times</h2>
@@ -952,10 +952,11 @@ function rowHtml(t,i){
     <div class="seg" id="d${i}">${DAYS.map((d,k)=>`<button type="button" style="padding:10px 0;min-width:0" class="${t.days&(1<<k)?'on':''}" onclick="this.classList.toggle('on');rowCheck(${i})">${d}</button>`).join('')}</div>
     <div class="form-group" style="margin-top:10px"><label for="t${i}">Unmute at</label><input type="time" id="t${i}" value="${hh}:${mm}" style="width:100%;min-height:48px;font-size:18px" oninput="rowCheck(${i})"></div>
     ${schGrid('a'+i,t.auxes,'rowCheck('+i+')')}
-    <div style="text-align:center"><span class="badge warn" id="x${i}" style="display:none">Not saved</span></div>
     <div class="btn-row" style="margin-top:8px">
-      <button class="touch-button" id="s${i}" onclick="saveRow(${i})" disabled>Save</button>
-      <button class="touch-button danger" onclick="delRow(${i})">Remove</button></div></div>`;
+      <div style="flex:1;min-width:150px;display:flex;flex-direction:column;align-items:stretch">
+        <button class="touch-button" id="s${i}" onclick="saveRow(${i})" disabled>Save</button>
+        <span class="badge warn" id="x${i}" style="display:none;align-self:center;margin-top:6px">Not saved</span></div>
+      <button class="touch-button danger" style="align-self:flex-start" onclick="delRow(${i})">Remove</button></div></div>`;
 }
 function readRow(i){
   const days=[...$('d'+i).querySelectorAll('button')].reduce((m,b,k)=>m|(b.classList.contains('on')?1<<k:0),0);
