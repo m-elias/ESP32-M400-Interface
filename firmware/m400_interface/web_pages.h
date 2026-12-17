@@ -948,6 +948,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Home-screen icon</h2>
     <p class="hint" id="homeLead">Put this page on your home screen to open your mix with one tap, like an app:</p>
     <ol id="homeSteps" class="a2hs-steps"></ol>
+    <p class="hint">Add it while this Mix page is open: the icon opens whichever page you add it from.</p>
   </div>
   </div>
   </div>

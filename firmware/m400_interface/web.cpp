@@ -604,7 +604,9 @@ static void addBackupRoutes() {
 
 static void addAuthRoutes() {
   server.on("/login", HTTP_GET, [](AsyncWebServerRequest *r) {
-    if (!auth::adminSet()) redirect(r, "/setup"); else sendProgmem(r, "text/html", LOGIN_PAGE, false);
+    if (!auth::adminSet()) redirect(r, "/setup");
+    else if (auth::whoIs(r).role != auth::Role::None) redirect(r, "/");   // already signed in (e.g. a home-screen icon saved here)
+    else sendProgmem(r, "text/html", LOGIN_PAGE, false);
   });
   server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *r) {
     if (auth::adminSet()) redirect(r, "/login"); else sendProgmem(r, "text/html", SETUP_PAGE, false);
