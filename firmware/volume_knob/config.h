@@ -21,3 +21,5 @@
 // Hold the push this long for the brightness setting; it closes itself after KNOB_SETUP_IDLE_MS.
 #define KNOB_LONG_PRESS_MS 2000UL
 #define KNOB_SETUP_IDLE_MS 15000UL
+// A swipe shows the network details; they close themselves after this.
+#define KNOB_INFO_MS       20000UL
