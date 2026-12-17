@@ -1,3 +1,6 @@
 # Arduino libraries installed by CI (one per line, "Name@version")
 Async TCP@3.6.1
 ESP Async WebServer@3.12.1
+GFX Library for Arduino@1.7.0
+PCF8574 library@2.3.7
+U8g2@2.36.19
