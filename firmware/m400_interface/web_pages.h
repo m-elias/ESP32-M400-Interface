@@ -54,6 +54,13 @@
   "b.onpointerup=()=>{if(on&&!rep)step(d);stop();};" \
   "b.onpointerleave=b.onpointercancel=stop;});});}" \
   "document.addEventListener('DOMContentLoaded',steppers);" \
+  "function pwShows(){document.querySelectorAll('input[type=password]:not(.pwx)').forEach(i=>{" \
+  "i.classList.add('pwx');const n=i.nextElementSibling;if(n&&n.tagName=='BUTTON')return;" \
+  "const w=document.createElement('div'),b=document.createElement('button');w.className='row';" \
+  "b.type='button';b.className='touch-button secondary';b.style.cssText='min-height:52px;min-width:84px;padding:10px 16px';b.textContent='Show';" \
+  "b.onclick=()=>{const h=i.type=='password';i.type=h?'text':'password';b.textContent=h?'Hide':'Show';i.focus();};" \
+  "i.before(w);w.append(i,b);});}" \
+  "document.addEventListener('DOMContentLoaded',()=>{pwShows();new MutationObserver(pwShows).observe(document.body,{childList:true,subtree:true});});" \
   "try{history.scrollRestoration='manual';}catch(e){}" \
   "addEventListener('pagehide',()=>{try{sessionStorage.setItem('y:'+location.pathname,scrollY);}catch(e){}});" \
   "addEventListener('load',()=>{let y=0,nav=performance.getEntriesByType('navigation')[0];" \
@@ -136,7 +143,7 @@ const char NETWORK_PAGE[] PROGMEM = PAGE_HEAD("Network - " APP_NAME) R"rawlitera
 <script>
 document.addEventListener('pinchange',()=>{ const b=document.getElementById('pinBtn'); if(b) b.textContent=navPinned()?'Unpin from the top':'Pin to top of every page'; });
 const $=id=>document.getElementById(id);
-let joining=null, last=null;
+let joining=null, last=null, filled=false;
 function addrLinks(s){
   if(!s.linked && s.mode=='hotspot') return '<a class="addr" href="http://'+s.ip+'/">'+s.ip+'</a>';
   return '<a class="addr" href="http://'+s.host+'.local/">'+s.host+'.local</a>'+
@@ -178,8 +185,7 @@ async function load(){
         'Then open <a href="http://'+s.host+'.local/">'+s.host+'.local</a> '+
         '(or <a href="http://'+s.ip+'/">'+s.ip+'</a> once you\'re back on "'+esc(s.ssid)+'").';
     } else if(joining && s.mode=='connected'){ joining=null; }
-    if(!$('host').value)$('host').value=s.host;
-    if(!$('ssid').value&&s.ssid)$('ssid').value=s.ssid;
+    if(!filled){ filled=true; $('host').value=s.host; if(s.ssid)$('ssid').value=s.ssid; }   // once: never over what's being typed
   }catch(e){}
 }
 async function scan(){
