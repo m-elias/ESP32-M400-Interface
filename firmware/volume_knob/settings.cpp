@@ -24,6 +24,13 @@ static void moveOldKeys() {
     k.remove("ssid"); k.remove("wpw"); k.remove("name"); k.remove("ahash");
     Serial.println("settings: moved Wi-Fi, name and admin password from the old layout");
   }
+  if (k.isKey("accent")) {               // the accent colour is the shared web UI's now ("ui")
+    Preferences u; u.begin("ui", false);
+    const String a = k.getString("accent", "");
+    if (a.length() && !u.isKey("accent")) u.putString("accent", a);
+    u.end();
+    k.remove("accent");
+  }
   k.end();
 }
 
@@ -33,7 +40,6 @@ void begin() {
   S.host       = p.getString("host", KNOB_DEFAULT_HOST);
   S.user       = p.getString("user", KNOB_DEFAULT_USER);
   S.userPw     = p.getString("upw", "");
-  S.accent     = p.getString("accent", "");
   S.aux        = constrain(p.getUChar("aux", KNOB_DEFAULT_AUX), 1, 16);
   S.maxLevel   = constrain(p.getShort("max", 100), -800, 100);
   S.brightness = constrain(p.getUChar("bri", 80), 5, 100);
@@ -48,7 +54,6 @@ void save() {
   p.putString("host", S.host);
   p.putString("user", S.user);
   p.putString("upw", S.userPw);
-  p.putString("accent", S.accent);
   p.putUChar("aux", S.aux);
   p.putShort("max", S.maxLevel);
   p.putUChar("bri", S.brightness);
@@ -56,19 +61,6 @@ void save() {
   p.putBool("dir", S.reverse);
   p.remove("rev");
   p.end();
-}
-
-void factoryReset() {
-  // Every settings namespace ("ota" only records which version is in each slot).
-  static const char *const NAMESPACES[] = { "knob", "net", "auth", "sys", "ui" };
-  for (const char *ns : NAMESPACES) {
-    Preferences q;
-    if (q.begin(ns, false)) { q.clear(); q.end(); }
-  }
-  Serial.println("settings: FACTORY RESET: all settings erased, restarting");
-  Serial.flush();
-  delay(200);
-  ESP.restart();
 }
 
 }  // namespace settings

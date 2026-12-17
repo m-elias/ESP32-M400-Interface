@@ -1,9 +1,11 @@
-// Volume knob: its own pages (Knob, Settings, sign-in, first setup), in the soundboard's style.
+// Volume knob: its own pages (Status, Settings). Sign-in, setup, Network and Update, and
+// the shared Settings cards, come from esp-webui-core (src/webui).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "web_pages_base.h"
+#include "app_config.h"
+#include "src/webui/pages.h"
 
-#define H2 "<h2 style=\"color:#2c3e50;border-color:#ecf0f1\">"
+#define H2 WEBUI_H2
 
 // ---- Knob: what it's doing ----
 static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawliteral(
@@ -92,49 +94,11 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
   </div>
 
   <div class="card-cols">
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Accent colour</h2>
-    <div class="status-item"><span>Colour</span>
-      <input type="color" id="accent" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="pickAccent()"></div>
-    <div class="form-group">
-      <label for="accentHex">Hex code</label>
-      <input type="text" id="accentHex" maxlength="7" autocapitalize="none" autocomplete="off" placeholder="#4a8fcc" oninput="typeAccent()">
-      <p class="hint">Buttons and highlights on these pages. Default is #4a8fcc.</p>
-    </div>
-    <div class="btn-row" style="margin-top:10px">
-      <button class="touch-button" onclick="saveAccent()">Save colour</button>
-      <button class="touch-button secondary" onclick="resetAccent()">Default</button>
-    </div>
+  )rawliteral" WEBUI_CARD_ACCENT WEBUI_CARD_ADMIN_PASSWORD R"rawliteral(
+  <div class="col">)rawliteral" WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN R"rawliteral(</div>
+  )rawliteral" WEBUI_CARD_DEVICE(" and the soundboard link") R"rawliteral(
   </div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Change admin password</h2>
-    <div class="form-group"><label for="cur">Current admin password</label>
-      <input type="password" id="cur" maxlength="64" autocomplete="current-password"></div>
-    <div class="form-group"><label for="nw">New admin password (at least 8 characters)</label>
-      <input type="password" id="nw" maxlength="64" autocomplete="new-password"></div>
-    <div class="form-group"><label for="nw2">Type it again</label>
-      <input type="password" id="nw2" maxlength="64" autocomplete="new-password"></div>
-    <button class="touch-button" onclick="setAdmin()">Change admin password</button>
-  </div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(This device</h2>
-    <div class="status-item"><span>Signed in as</span><span>Admin</span></div>
-    <button class="touch-button secondary" onclick="navSignOut()">Sign out</button>
-  </div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Signed-in devices</h2>
-    <div class="status-item"><span>Devices signed in</span><span id="sess">…</span></div>
-    <button class="touch-button danger" onclick="signOutAll()">Sign out all devices</button>
-    <p class="hint">Includes this one. Sign-ins otherwise last 30 days from last use.</p>
-  </div>
-  <div class="card" id="device">
-    )rawliteral" H2 R"rawliteral(Device</h2>
-    <p class="hint">Factory reset erases every setting: Wi-Fi, name, the admin password and the soundboard link. The firmware stays. The knob restarts with its open setup hotspot.</p>
-    <button class="touch-button secondary" onclick="restart()">Restart</button>
-    <button class="touch-button danger" style="margin-top:10px" onclick="factoryReset()">Factory reset…</button>
-  </div>
-  </div>
-  <div class="info"><p>Forgot the admin password? Hold the knob's push while it starts (power it off and on) and keep holding for 10 seconds: the password is cleared (network and settings stay).</p></div>
+  )rawliteral" WEBUI_RECOVERY_INFO R"rawliteral(
 </div>
 <script>
 const $=id=>document.getElementById(id);
@@ -156,111 +120,5 @@ async function save(data,what){
 }
 function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value,aux:$('aux').value},'Soundboard settings'); }
 function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings'); }
-async function setAdmin(){
-  const next=$('nw').value;
-  if(next.length<8){msg('Use at least 8 characters.',false);return;}
-  if(next!==$('nw2').value){msg('The new passwords don\'t match.',false);return;}
-  const r=await post('/api/users/admin',{current:$('cur').value,next});
-  msg(r.ok?'Admin password changed.':r.text,r.ok);
-  if(r.ok){$('cur').value='';$('nw').value='';$('nw2').value='';}
-}
-async function loadSess(){ try{ const m=await (await fetch('/api/me')).json(); $('sess').textContent=m.sessions; }catch(e){} }
-loadSess();
-async function signOutAll(){
-  if(!confirm('Sign out every device, including this one?'))return;
-  await post('/api/users/signoutall',{}); location.href='/login';
-}
-async function restart(){ const r=await post('/api/restart',{}); msg(r.ok?'Restarting…':r.text,r.ok); }
-async function factoryReset(){
-  const c=prompt('This erases ALL settings, including Wi-Fi and the admin password. Type RESET to confirm.');
-  if(c===null)return;
-  const r=await post('/api/users/factoryreset',{confirm:c.trim().toUpperCase()});
-  if(!r.ok){msg(r.text,false);return;}
-  msg('Erasing and restarting. Join the )rawliteral" APP_HOTSPOT_PREFIX R"rawliteral(… hotspot and open http://192.168.4.1/ to set it up again.',true);
-}
-let accentDefault='#4a8fcc';
-function previewAccent(){ document.documentElement.style.setProperty('--accent',$('accent').value); }
-function pickAccent(){ $('accentHex').value=$('accent').value; previewAccent(); }
-function typeAccent(){
-  let v=$('accentHex').value.trim(); if(v&&v[0]!='#') v='#'+v;
-  if(/^#[0-9a-f]{6}$/i.test(v)){ $('accent').value=v.toLowerCase(); previewAccent(); }
-}
-async function loadAccent(){ try{ const u=await (await fetch('/api/settings/ui')).json(); accentDefault=u.default; $('accent').value=u.accent; $('accentHex').value=u.accent; }catch(e){} }
-async function saveAccent(){
-  const r=await fetch('/api/settings/ui',{method:'POST',body:new URLSearchParams({accent:$('accent').value})});
-  msg(r.ok?'Accent colour saved.':await r.text(),r.ok);
-}
-function resetAccent(){ $('accent').value=accentDefault; $('accentHex').value=accentDefault; previewAccent(); saveAccent(); }
-load(); loadAccent();
-</script></body></html>)rawliteral";
-
-// ---- Sign in ----
-static const char LOGIN_PAGE[] PROGMEM = PAGE_HEAD("Sign in - " APP_NAME) R"rawliteral(
-<body><div class="container">
-  <h1>)rawliteral" APP_NAME R"rawliteral(</h1>
-  <div id="msg" class="status"></div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Sign in</h2>
-    <div class="form-group">
-      <label for="pw">Password</label>
-      <input type="password" id="pw" maxlength="64" autocomplete="current-password">
-      <p class="hint">Admin password.</p>
-    </div>
-    <button class="touch-button" id="go" onclick="login()">Sign in</button>
-  </div>
-</div>
-<script>
-const $=id=>document.getElementById(id);
-const q=new URLSearchParams(location.search);
-const next=(q.get('next')||'/').startsWith('/')&&!(q.get('next')||'').startsWith('//')?(q.get('next')||'/'):'/';
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
-async function login(){
-  $('go').disabled=true;
-  const r=await fetch('/api/login',{method:'POST',body:new URLSearchParams({pw:$('pw').value})});
-  $('go').disabled=false;
-  if(!r.ok){msg(await r.text(),false);$('pw').select();return;}
-  location.href=next;
-}
-$('pw').focus();
-</script></body></html>)rawliteral";
-
-// ---- First start: create the admin password ----
-static const char SETUP_PAGE[] PROGMEM = PAGE_HEAD("Setup - " APP_NAME) R"rawliteral(
-<body><div class="container">
-  <h1>Welcome</h1>
-  <div id="msg" class="status"></div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Create the admin password</h2>
-    <p class="hint">The admin manages the knob's network, firmware and soundboard link. Keep this password somewhere safe.</p>
-    <div class="form-group">
-      <label for="pw">Admin password (at least 8 characters)</label>
-      <input type="password" id="pw" maxlength="64" autocomplete="new-password">
-    </div>
-    <div class="form-group">
-      <label for="pw2">Type it again</label>
-      <input type="password" id="pw2" maxlength="64" autocomplete="new-password">
-    </div>
-    <button class="touch-button" id="go" onclick="create()">Create &amp; continue</button>
-  </div>
-  <div class="card">
-    )rawliteral" H2 R"rawliteral(Replacing a knob?</h2>
-    <p class="hint">Create the admin password above first, then restore a backup file from the old knob on the Update page.</p>
-  </div>
-  <div class="info"><p>Keep it safe. A forgotten admin password: hold the knob's push while it starts and keep holding for 10 seconds.</p></div>
-</div>
-<script>
-const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
-async function create(){
-  const pw=$('pw').value;
-  if(pw.length<8){msg('Use at least 8 characters.',false);return;}
-  if(pw!==$('pw2').value){msg('The two passwords don\'t match.',false);return;}
-  $('go').disabled=true; msg('Saving…',true);
-  let r;
-  try{ r=await fetch('/api/setup',{method:'POST',body:new URLSearchParams({pw}),signal:AbortSignal.timeout(10000)}); }
-  catch(e){ $('go').disabled=false; msg('Lost contact with the knob.',false); return; }
-  if(!r.ok){$('go').disabled=false;msg(await r.text(),false);return;}
-  let s=null; try{s=await (await fetch('/api/status')).json();}catch(e){}
-  location.href=(s&&!s.ssid)?'/network':'/settings';
-}
+load();
 </script></body></html>)rawliteral";

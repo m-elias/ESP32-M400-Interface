@@ -24,11 +24,11 @@
 #include "settings.h"
 #include "hw.h"
 #include "ui.h"
-#include "net.h"
+#include "src/webui/webui.h"   // shared network, sign-in, updates and pages (esp-webui-core)
+#include "src/webui/net.h"
 #include "soundboard.h"
 #include "web.h"
-#include "auth.h"
-#include "ota.h"
+#include "src/webui/auth.h"
 #include "steps.h"
 
 using settings::S;
@@ -87,22 +87,18 @@ void setup() {
   Serial.printf(" " APP_BANNER "  |  " BOARD_NAME "\r\n Firmware: %s\r\n", FW_VERSION);
   Serial.print("========================================\r\n");
   settings::begin();
-  ota::begin();
-  auth::begin();
   hw::begin();
   ui::begin();
+  webui::begin();          // firmware-update checks, sign-in, network
   clearPasswordIfHeld();
-  net::begin();
   soundboard::begin();
-  web::begin();
+  web::begin();            // the knob's own pages and APIs
+  webui::start();          // the shared pages and APIs, then the server
 }
 
 void loop() {
   hw::loop();
-  net::loop();
-  ota::loop(web::started());
-  auth::loop();
-  web::loop();
+  webui::loop();
   const uint32_t now = millis();
   const soundboard::Status st = soundboard::status();
   const bool ready = st.conn == soundboard::Conn::Up && st.mixerOk;

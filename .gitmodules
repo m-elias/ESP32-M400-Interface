@@ -1,0 +1,6 @@
+[submodule "firmware/m400_interface/src/webui"]
+	path = firmware/m400_interface/src/webui
+	url = https://github.com/m-elias/esp-webui-core
+[submodule "firmware/volume_knob/src/webui"]
+	path = firmware/volume_knob/src/webui
+	url = https://github.com/m-elias/esp-webui-core

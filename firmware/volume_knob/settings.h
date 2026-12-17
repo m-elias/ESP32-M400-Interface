@@ -9,7 +9,6 @@ namespace settings {
 struct Settings {
   String host;          // the soundboard, e.g. soundboard.local or an IP address
   String user, userPw;  // musician account on the soundboard
-  String accent;        // web pages' accent colour ("" = default)
   uint8_t aux;          // 1..16
   int16_t maxLevel;     // tenths of a dB, -800..100
   uint8_t brightness;   // 5..100 %
@@ -21,6 +20,6 @@ extern Settings S;
 
 void begin();
 void save();
-void factoryReset();   // every setting (Wi-Fi, name, passwords too), then restart
+// A factory reset (webui::factoryReset) erases these too ("knob" is in WEBUI_APP_NAMESPACES).
 
 }  // namespace settings

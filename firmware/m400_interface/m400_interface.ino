@@ -26,14 +26,13 @@
 
 #include <Arduino.h>
 #include "board.h"
-#include "net.h"
+#include "app_config.h"
 #include "web.h"
-#include "ota.h"
 #include "settings.h"
-#include "auth.h"
 #include "users.h"
 #include "mixer.h"
-#include "app_config.h"
+#include "src/webui/webui.h"   // shared network, sign-in, updates and pages (esp-webui-core)
+#include "src/webui/net.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -46,18 +45,15 @@ void setup() {
   Serial.print("========================================\r\n");
 
   settings::begin();
-  ota::begin();
   users::begin();
-  auth::begin();
   mixer::begin();
-  net::begin();
-  web::begin();
+  webui::begin();      // firmware-update checks, sign-in, network
+  web::begin();        // the soundboard's own pages and APIs
+  webui::start();      // the shared pages and APIs, then the server
 }
 
 void loop() {
-  net::loop();
-  ota::loop(web::started());
-  auth::loop();
+  webui::loop();
   mixer::loop();
   web::loop();
 

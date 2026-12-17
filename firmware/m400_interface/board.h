@@ -21,6 +21,7 @@
 #define MIXER_TX_PIN      32                      // 2x8 header, row 3, board-edge column
 #define MIXER_RX_PIN      16                      // 2x8 header, row 3, inner column
 #define BUTTON_PIN        0                       // BOOT button (free: the clock is on 17)
+#define WEBUI_BUTTON_NAME "BOOT"                        // its label on the board
 
 #elif defined(BOARD_WT32_ETH01)
 // Wireless-Tag WT32-ETH01 v1.2
