@@ -20,4 +20,9 @@ int  takeTurns();                  // detents turned since the last call (+ cloc
 bool buttonDown();                 // debounced
 uint32_t buttonHeldMs();           // how long it has been held (0 if up)
 
+// Touch screen (CST816-type controller at 0x15, polled). One gesture per finger lift.
+enum class Gesture : uint8_t { None, Tap, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
+Gesture takeGesture();             // the last finished gesture, once
+bool touching();                   // a finger is on the screen now
+
 }  // namespace hw

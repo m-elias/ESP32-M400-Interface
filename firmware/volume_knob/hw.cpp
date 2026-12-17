@@ -1,7 +1,8 @@
 // Elecrow CrowPanel 2.1" rotary display (ESP32-S3R8, ST7701S 480x480 RGB panel).
 // Pins, power-up order and panel set-up follow Elecrow's own examples (Board21.h):
 //   I2C SDA 38 / SCL 39; PCF8574 I/O expander at 0x21 (P0, P2, P3, P4 power and resets,
-//   P5 = knob push, active low); backlight PWM on GPIO6; knob A/B on GPIO42 / GPIO4.
+//   P5 = knob push, active low); backlight PWM on GPIO6; knob A/B on GPIO42 / GPIO4;
+//   touch controller at 0x15 on the same I2C bus (reset P0, interrupt P2).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hw.h"
 #include <Wire.h>
@@ -43,6 +44,8 @@ int takeTurns() {
   return detents;
 }
 
+static void pollTouch(uint32_t now);
+
 // ---- push button (on the I/O expander, polled) ----
 static bool     s_raw = false, s_down = false;
 static uint32_t s_rawAt = 0, s_downAt = 0, s_lastPoll = 0;
@@ -54,9 +57,54 @@ void loop() {
   const bool raw = pcf.digitalRead(P5, true) == LOW;
   if (raw != s_raw) { s_raw = raw; s_rawAt = now; }
   if (s_raw != s_down && now - s_rawAt >= 30) { s_down = s_raw; if (s_down) s_downAt = now; }
+  pollTouch(now);
 }
 bool buttonDown() { return s_down; }
 uint32_t buttonHeldMs() { return s_down ? millis() - s_downAt : 0; }
+
+// ---- touch screen: CST816-type controller at 0x15, polled (its interrupt is on the expander) ----
+// Registers from 0x01: gesture, finger count, X high/low, Y high/low (the same layout on the
+// FT3267-compatible CST826). Swipes are worked out here from where the finger went down and up.
+static constexpr uint8_t TOUCH_ADDR = 0x15;
+static constexpr int SWIPE_PX = 70;           // this far (mostly one way) is a swipe
+static constexpr int TAP_PX = 25;             // within this, a tap
+static bool s_touch = false, s_touchOk = true;
+static int s_tx0 = 0, s_ty0 = 0, s_tx = 0, s_ty = 0;
+static uint32_t s_lastTouchPoll = 0, s_touchErrAt = 0;
+static Gesture s_gesture = Gesture::None;
+
+static void pollTouch(uint32_t now) {
+  if (now - s_lastTouchPoll < 20) return;
+  s_lastTouchPoll = now;
+  if (!s_touchOk && now - s_touchErrAt < 5000) return;   // not answering: try again later
+  Wire.beginTransmission(TOUCH_ADDR);
+  Wire.write(0x01);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(TOUCH_ADDR, (uint8_t)6) != 6) {
+    if (s_touchOk) Serial.println("hw: touch controller not answering");
+    s_touchOk = false; s_touchErrAt = now;
+    return;
+  }
+  if (!s_touchOk) Serial.println("hw: touch controller answering");
+  s_touchOk = true;
+  uint8_t d[6];
+  for (int i = 0; i < 6; i++) d[i] = Wire.read();
+  const bool down = (d[1] & 0x0F) > 0;
+  const int x = ((d[2] & 0x0F) << 8) | d[3], y = ((d[4] & 0x0F) << 8) | d[5];
+  if (down) {
+    if (!s_touch) { s_tx0 = x; s_ty0 = y; }
+    s_tx = x; s_ty = y;
+    s_touch = true;
+  } else if (s_touch) {                        // finger lifted: what was it?
+    s_touch = false;
+    const int dx = s_tx - s_tx0, dy = s_ty - s_ty0;
+    if (abs(dx) >= SWIPE_PX && abs(dx) > 2 * abs(dy)) s_gesture = dx < 0 ? Gesture::SwipeLeft : Gesture::SwipeRight;
+    else if (abs(dy) >= SWIPE_PX && abs(dy) > 2 * abs(dx)) s_gesture = dy < 0 ? Gesture::SwipeUp : Gesture::SwipeDown;
+    else if (abs(dx) <= TAP_PX && abs(dy) <= TAP_PX) s_gesture = Gesture::Tap;
+  }
+}
+
+Gesture takeGesture() { const Gesture g = s_gesture; s_gesture = Gesture::None; return g; }
+bool touching() { return s_touch; }
 
 // ---- screen ----
 void backlight(uint8_t percent) {

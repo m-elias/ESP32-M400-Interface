@@ -10,6 +10,7 @@ enum class Screen : uint8_t {
   Message,      // a title and up to two lines (no connection, sign-in refused, sound system off...)
   Setup,        // first setup: join the hotspot
   Brightness,   // long-press setting
+  Info,         // swipe: network and connection details
 };
 
 struct View {
@@ -25,6 +26,8 @@ struct View {
   char line1[48];
   char line2[48];
   uint8_t brightness;
+  // Info: label / value rows
+  char rows[6][2][24];
 };
 
 void begin();
