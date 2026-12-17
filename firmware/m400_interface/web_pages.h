@@ -18,7 +18,8 @@
   "<link rel='icon' type='image/png' sizes='32x32' href='/tab-32.png'>" \
   "<link rel='icon' type='image/png' sizes='48x48' href='/tab-48.png'>" \
   "<link rel='icon' type='image/png' sizes='192x192' href='/icon-192.png?v=ICONVER0'>" \
-  "<title>" title "</title><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
+  "<title>" title "</title><script>if(!/^[0-9.]+$/.test(location.hostname))" \
+  "document.title=document.title.split(' - ')[0]+' - '+location.hostname.replace(/\\.local$/,'');</script><link rel='stylesheet' href='/touch.css?v=" FW_VERSION "'>" \
   "<link rel='stylesheet' href='/theme.css'>" \
   "<script src='/nav.js?v=" FW_VERSION "' defer></script>" \
   "<script>var quietLost=false;" \
@@ -237,7 +238,7 @@ async function forget(){
 load(); setInterval(load,2000);
 </script></body></html>)rawliteral";
 
-const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update / Backup - " APP_NAME) R"rawliteral(
+const char FIRMWARE_PAGE[] PROGMEM = PAGE_HEAD("Update - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
 
@@ -700,6 +701,11 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
   const TABS=[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings'],
               ['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']];
   const here=location.pathname;
+  // Browser tab: "<page> - <device name>"
+  const PAGE={'/login':'Sign in','/setup':'Setup','/card':'Sign-in card'}; TABS.forEach(t=>PAGE[t[0]]=t[1]);
+  const setTitle=n=>{ if(n&&PAGE[here]) document.title=PAGE[here]+' - '+n; };
+  // (with a .local name, the page head already set it before the page showed)
+  if(/^[0-9.]+$/.test(location.hostname)&&here!='/login'&&here!='/setup') fetch('/api/me').then(r=>r.json()).then(m=>m.role=='admin'?fetch('/api/status').then(r=>r.json()).then(s=>setTitle(s.host)):0).catch(()=>{});
   if(here=='/login'||here=='/setup') return;
   const bar=document.createElement('nav'); bar.className='tabbar'; bar.id='tabbar';
   document.body.prepend(bar);
@@ -894,7 +900,7 @@ function Live(onMessage,onOpen){
 
 // The admin's Mix page (any aux) and a musician's page (their auxes, Save /
 // Recall, their password). Which one depends on who's signed in.
-const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Monitor Mix") R"rawliteral(
+const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
 <body><div class="container mixwide">
   <div id="a2hs" class="a2hs" style="display:none">
     <span class="a2hs-msg">Add to your home screen</span>
