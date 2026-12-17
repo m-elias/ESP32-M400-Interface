@@ -11,10 +11,7 @@ constexpr int SCHEMA = 1;
 
 // Call first in setup(), before anything reads its settings.
 void begin();
-
-// Erase every saved setting (network, device name, passwords, sign-ins, ...)
-// and restart as a fresh device with the open setup hotspot. The firmware
-// itself is unchanged.
-void factoryReset();
+// A factory reset (webui::factoryReset) erases the library's settings and
+// WEBUI_APP_NAMESPACES (app_config.h).
 
 }  // namespace settings

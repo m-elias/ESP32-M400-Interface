@@ -194,6 +194,19 @@ musician allowed only that mix.
 
 ## Building
 
+The web interface, Wi-Fi, sign-in and firmware updates are shared with other
+projects: both sketches hold [esp-webui-core](https://github.com/m-elias/esp-webui-core)
+as a git submodule in `src/webui`. Clone with it:
+
+```sh
+git clone --recurse-submodules https://github.com/m-elias/ESP32-M400-Interface
+# or, in an existing clone:
+git submodule update --init
+```
+
+Changes to those shared parts are made in esp-webui-core, then both sketches move
+their submodule to the new version together (`tests/host/run.sh` checks they match).
+
 ```sh
 scripts/build.sh firmware/m400_interface lilygo-poe
 scripts/build.sh firmware/m400_interface wt32-eth01

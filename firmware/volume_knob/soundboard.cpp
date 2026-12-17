@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "soundboard.h"
-#include "net.h"
+#include "src/webui/net.h"
 #include "settings.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>

@@ -16,21 +16,16 @@
 // bumps the slot's generation; sessions and open pages compare it.
 #pragma once
 #include <Arduino.h>
+#include "src/webui/accounts.h"   // MAX, find, check, valid, generation, namesJson: what sign-in needs
 
 namespace users {
 
-constexpr int MAX = 24;
 constexpr int MIX_CH = 24;              // = mixer::MAX_SHOWN
 
 void begin();
 uint32_t version();                      // changes whenever any musician changes
 
-// ---- for sign-in -----------------------------------------------------------
-int      find(const String &name);       // slot or -1 (case-insensitive)
-// "" on success (slotOut set). Checks the password; disabled musicians fail.
-String   check(const String &name, const String &pw, int &slotOut);
-bool     valid(int slot, uint16_t gen);  // slot in use, enabled, same generation
-uint16_t generation(int slot);
+// ---- for sign-in: in src/webui/accounts.h (find, check, valid, generation, namesJson) ----
 
 // ---- for the musician's own page --------------------------------------------
 String   name(int slot);
@@ -52,7 +47,6 @@ String   resetPassword(int slot);        // back to the name; must change at nex
 String   remove(int slot);
 void     removeAll();
 String   listJson(bool withHashes = false);   // admin list (and backup)
-String   namesJson();                    // sign-in list: enabled names only
 // Restore one musician from a backup. hash "" = default password (must change).
 // mix: "at;aux;master;ch:lvl,ch:lvl,..." (levels in dB as the M-400 writes them, e.g. -6.5 or INF) or "".
 String   import(const String &name, bool enabled, uint16_t auxes, bool mustChange,

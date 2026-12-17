@@ -78,7 +78,7 @@ API = {
 PAGES = {"mix": "/", "diag": "/diag", "settings": "/settings", "network": "/network", "firmware": "/update",
          "users": "/users", "login": "/login", "setup": "/setup", "card": "/card"}
 FILES = {**{v: k + ".html" for k, v in PAGES.items()},
-         "/touch.css": "touch.css", "/strips.js": "strips.js", "/restore.js": "restore.js", "/nav.js": "nav.js"}
+         "/touch.css": "touch.css", "/strips.js": "strips.js", "/restore.js": "restore.js", "/nav.js": "nav.js", "/webui.js": "webui.js"}
 
 
 def handle(route):

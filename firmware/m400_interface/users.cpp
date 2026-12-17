@@ -1,7 +1,7 @@
 // ESP32-M400-Interface — musician accounts
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "users.h"
-#include "auth.h"
+#include "src/webui/auth.h"
 #include "mixer.h"
 #include <Preferences.h>
 #include <mutex>

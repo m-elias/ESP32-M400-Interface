@@ -3,7 +3,6 @@
 #pragma once
 
 namespace web {
-void begin();
-bool started();
-void loop();      // runs a factory reset requested from the web page
+void begin();     // the soundboard's routes (between webui::begin() and webui::start())
+void loop();      // live page updates
 }

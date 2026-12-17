@@ -33,18 +33,4 @@ void begin() {
   p.end();
 }
 
-void factoryReset() {
-  // Every settings namespace. "ota" is left alone: it only records which
-  // firmware version is in each slot, for the Firmware page.
-  static const char *const NAMESPACES[] = { "net", "auth", "sys", "mixer", "users", "ui" };
-  for (const char *ns : NAMESPACES) {
-    Preferences p;
-    if (p.begin(ns, false)) { p.clear(); p.end(); }
-  }
-  logf("FACTORY RESET: all settings erased, restarting");
-  Serial.flush();
-  delay(200);
-  ESP.restart();
-}
-
 }  // namespace settings

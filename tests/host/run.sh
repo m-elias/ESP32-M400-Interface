@@ -10,15 +10,15 @@ mkdir -p out
 # The core's String class, copied so its includes find the stand-ins
 cp "$CORE/WString.h" "$CORE/WString.cpp" "$CORE/stdlib_noniso.h" "$CORE/stdlib_noniso.c" out/
 gcc -c -O1 -Istub -o out/noniso.o out/stdlib_noniso.c
-g++ -std=c++17 -O1 -g -Wall -Wno-unused-function -DBOARD_LILYGO_POE -Iout -Istub -I"$SKETCH" \
+g++ -std=c++17 -O1 -g -Wall -Wno-unused-function -DBOARD_LILYGO_POE -Iout -Istub -I"$SKETCH" -I"$SKETCH/src/webui" \
   -o out/test test.cpp out/WString.cpp stub/itoa.cpp "$SKETCH/mixer.cpp" "$SKETCH/sim.cpp" "$SKETCH/users.cpp" stub/auth_stub.cpp out/noniso.o
 out/test
 # The volume knob's level steps
 g++ -std=c++17 -O1 -Wall -I../../firmware/volume_knob -o out/knob_steps knob_steps_test.cpp
 out/knob_steps
-# The knob uses copies of the soundboard's stylesheet and firmware-update code: keep them identical
-for f in web_styles.h ota.h ota.cpp net.h net.cpp captive_dns.h captive_dns.cpp auth.h auth.cpp eth.h users.h; do
-  cmp -s "../../firmware/m400_interface/$f" "../../firmware/volume_knob/$f" ||
-    { echo "FAIL firmware/volume_knob/$f differs from firmware/m400_interface/$f (copy it over)"; exit 1; }
-done
-echo "knob's shared files match the soundboard's"
+# Both sketches hold esp-webui-core as a submodule (src/webui): keep them on the same version
+a=$(git -C ../../firmware/m400_interface/src/webui rev-parse HEAD 2>/dev/null || echo none)
+b=$(git -C ../../firmware/volume_knob/src/webui rev-parse HEAD 2>/dev/null || echo none)
+[ "$a" = "$b" ] && [ "$a" != none ] ||
+  { echo "FAIL the two src/webui submodules are on different esp-webui-core versions ($a / $b)"; exit 1; }
+echo "both sketches use esp-webui-core $a"

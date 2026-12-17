@@ -3,5 +3,5 @@
 set -e
 SKETCH=$(cd "$1" && pwd)
 cd "$(dirname "$0")"; mkdir -p out shots
-g++ -std=c++17 -Istub -I"$SKETCH" -o out/dump dump.cpp && out/dump
+g++ -std=c++17 -Istub -I../../tests/host/stub -DBOARD_LILYGO_POE -I"$SKETCH" -I"$SKETCH/src/webui" -o out/dump dump.cpp && out/dump
 echo "Pages written to $(pwd)/out"
