@@ -57,6 +57,8 @@ uint32_t namesVersion();
 void setSend(int in, int aux, int16_t level);
 void setAuxMaster(int aux, int16_t level);
 void setAuxMute(int aux, bool muted);     // the aux master's mute (MUC)
+bool answering();                         // the M-400 (or the simulator) is answering now
+void note(const char *text);              // a line in the Diagnostics log (and serial)
 // A page showing an aux: polled while at least one viewer has it open.
 void watch(int viewer, int aux);         // aux 0 = none
 void unwatch(int viewer);

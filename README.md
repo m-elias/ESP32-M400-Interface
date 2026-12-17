@@ -135,14 +135,22 @@ shortened on phones):
   (downloadable).
 - **Settings**: serial port or **simulated mixer**, speed, reply wait, poll
   pause, which channels the mix pages show, simulator faults (delay, dropped
-  and busy replies, someone moving faders at the console), accent colour,
-  home-screen icon, factory reset.
+  and busy replies, someone moving faders at the console), the **aux mute
+  schedule**, accent colour, home-screen icon, factory reset.
 - **Network**: Ethernet status, Wi-Fi fallback, device name.
 - **Update**: firmware update, switch back, backup / restore (including the
   musicians and their saved mixes).
 - **Users**: musicians (add, rename, turn off, tick their auxes by their
   M-400 names, reset password, sign out, delete; up to 24), the sign-in card,
   admin password, sign-outs.
+
+**Aux mute schedule** (Settings): chosen auxes are muted every time the
+M-400 powers up, and unmuted at set days and times (up to 8). The M-400 counts
+as powered up when it starts answering after 10 s or more of silence, so
+restarting the soundboard while the M-400 stays on mutes nothing. The clock
+comes from the internet (NTP) in the chosen time zone (including the year-round zones such as Manitoba Standard Time); each mute and unmute is
+noted in the Diagnostics log. An unmute time that passes while the M-400 is off
+is skipped (it stays muted until the next one).
 
 The pinned network line under the tabs (pin it on the Network page) shows the
 connection, address and firmware version on every page.
