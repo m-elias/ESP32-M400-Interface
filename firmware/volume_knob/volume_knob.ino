@@ -11,6 +11,8 @@
 //               further when turned quickly); never above the Max level setting.
 //   Push        mute / unmute (on release). While muted, any turn also unmutes (level unchanged).
 //   Hold 2 s    brightness: turn to change, push to save (closes itself after 15 s).
+//   Swipe       the network details (Wi-Fi, signal, address, soundboard); any swipe, tap, turn or
+//               push goes back (or after 20 s).
 //   Screen      off while the M-400 (or the soundboard) isn't answering; a touch lights it briefly.
 //
 // First start: the screen shows the hotspot VolumeKnob-XXXX; join it and open 192.168.4.1: create
@@ -33,7 +35,7 @@
 
 using settings::S;
 
-enum class Mode : uint8_t { Normal, Brightness };
+enum class Mode : uint8_t { Normal, Brightness, Info };
 static Mode s_mode = Mode::Normal;
 static uint8_t s_editBri = 80;
 static uint32_t s_modeAt = 0;
@@ -46,6 +48,31 @@ static uint8_t s_shownBri = 255;
 
 static void setBacklight(uint8_t pct) {
   if (pct != s_shownBri) { hw::backlight(pct); s_shownBri = pct; }
+}
+
+// A value for the Info screen, cut to fit beside its label.
+static void fit(char *out, const String &s) {
+  constexpr size_t MAX = 16;
+  if (s.length() <= MAX) { strlcpy(out, s.c_str(), 24); return; }
+  strlcpy(out, s.substring(0, MAX - 2).c_str(), 24);
+  strlcat(out, "..", 24);
+}
+
+static void infoRows(ui::View &v, const soundboard::Status &st) {
+  auto row = [&](int i, const char *label, const String &value) {
+    strlcpy(v.rows[i][0], label, sizeof(v.rows[i][0]));
+    fit(v.rows[i][1], value);
+  };
+  const int r = net::rssi();
+  if (net::wifiLinked()) row(0, "Wi-Fi", net::activeSsid() + (net::onBackup() ? " (b)" : ""));
+  else if (net::mode() == net::Mode::Hotspot) row(0, "Hotspot", net::hotspotSsid());
+  else row(0, "Wi-Fi", net::savedSsid().length() ? "joining" : "not set up");
+  row(1, "Signal", net::wifiLinked() ? String(r) + " dBm " + (r >= -55 ? "great" : r >= -67 ? "good" : r >= -75 ? "weak" : "poor") : String("-"));
+  row(2, "Address", net::ip().toString());
+  row(3, "Name", net::hostname() + ".local");
+  row(4, "Soundboard", st.conn == soundboard::Conn::Up ? String(st.mixerOk ? "connected" : "mixer off")
+                       : String(soundboard::connText(st.conn)));
+  row(5, "Firmware", FW_VERSION);
 }
 
 static void upperName(char *out, size_t n) {
@@ -125,10 +152,24 @@ void loop() {
   if (!down && s_wasDown && !s_longDone) shortPress = true;
   s_wasDown = down;
 
-  if (!lit && (turns || shortPress || down)) {         // a touch only wakes the screen
-    s_wakeUntil = now + KNOB_WAKE_MS;
+  hw::Gesture gesture = hw::takeGesture();
+  const bool swipe = gesture != hw::Gesture::None && gesture != hw::Gesture::Tap;
+
+  if (!lit && (turns || shortPress || down || gesture != hw::Gesture::None || hw::touching())) {
+    s_wakeUntil = now + KNOB_WAKE_MS;                  // a touch only wakes the screen
     if (down) s_longDone = true;                       // its release isn't a push either
     turns = 0; shortPress = false;
+    if (!swipe) gesture = hw::Gesture::None;           // a swipe still opens the details below
+  }
+
+  // ---- swipe: network details; any swipe, tap, turn or push goes back ----
+  if (s_mode == Mode::Info) {
+    if (swipe || gesture == hw::Gesture::Tap || turns || shortPress || now - s_modeAt > KNOB_INFO_MS) {
+      s_mode = Mode::Normal; turns = 0; shortPress = false;   // the turn or push only closes it
+    }
+  } else if (s_mode == Mode::Normal && swipe) {
+    s_mode = Mode::Info; s_modeAt = now;
+    s_wakeUntil = now + KNOB_INFO_MS;                  // keep it lit while it's open
   }
 
   if (s_mode == Mode::Brightness) {
@@ -154,7 +195,10 @@ void loop() {
   memset(&v, 0, sizeof(v));
   upperName(v.label, sizeof(v.label));
   const soundboard::Status cur = soundboard::status();             // includes the change just made
-  if (s_mode == Mode::Brightness) {
+  if (s_mode == Mode::Info) {
+    v.screen = ui::Screen::Info;
+    infoRows(v, cur);
+  } else if (s_mode == Mode::Brightness) {
     v.screen = ui::Screen::Brightness;
     v.brightness = s_editBri;
     snprintf(v.line1, sizeof(v.line1), "%s.local  %s", net::hostname().c_str(), net::ip().toString().c_str());

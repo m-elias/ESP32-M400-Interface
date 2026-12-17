@@ -137,6 +137,27 @@ static void drawBrightness(Arduino_GFX *g, const View &v) {
   center(g, v.line1, 404, u8g2_font_fub11_tr, HINT);   // the knob's own address
 }
 
+// Network details: labels right-aligned left of centre, values left-aligned right of it.
+static void drawInfo(Arduino_GFX *g, const View &v) {
+  g->fillScreen(BG);
+  center(g, "NETWORK", 112, u8g2_font_fub17_tr, DIM);
+  for (int i = 0; i < 6; i++) {
+    const int y = 160 + i * 42;
+    const char *label = v.rows[i][0], *value = v.rows[i][1];
+    if (!label[0]) continue;
+    g->setFont(u8g2_font_fub14_tr);
+    int16_t x1, y1; uint16_t w, h;
+    g->getTextBounds(label, 0, y, &x1, &y1, &w, &h);
+    g->setTextColor(HINT);
+    g->setCursor(CX - 10 - (int)w - x1, y);
+    g->print(label);
+    g->setTextColor(TEXT);
+    g->setCursor(CX + 10, y);
+    g->print(value);
+  }
+  center(g, "Swipe to go back", 420, u8g2_font_fub11_tr, HINT);
+}
+
 void begin() { s_drawn = false; }
 
 void draw(const View &v) {
@@ -147,6 +168,7 @@ void draw(const View &v) {
     case Screen::Message:    drawMessage(g, v); break;
     case Screen::Setup:      drawSetup(g, v); break;
     case Screen::Brightness: drawBrightness(g, v); break;
+    case Screen::Info:       drawInfo(g, v); break;
   }
   hw::show();
   s_last = v;
