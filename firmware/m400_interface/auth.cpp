@@ -24,6 +24,7 @@ static constexpr uint32_t FACTORY_HOLD_MS  = 30000;   // keep holding: erase eve
 static constexpr int      PBKDF2_ITER      = 2000;
 static constexpr int      MAX_FAILS        = 5;
 static constexpr uint32_t LOCKOUT_MS       = 30000;
+static constexpr int      PER_USER_MAX     = 4;    // one musician's devices; more replaces their own oldest
 
 struct Session {
   char     tok[33];      // empty = free slot
@@ -36,6 +37,7 @@ struct Session {
 static Preferences prefs;
 static std::mutex  mtx;
 static Session  s_sess[MAX_SESSIONS];
+static uint32_t s_usedMs[MAX_SESSIONS];   // millis() of last use (not saved): picks which to replace
 static bool     s_sessDirty = false;
 static String   s_adminHash;
 // Wrong-password counters: one per musician, the last for admin / unknown names,
@@ -127,18 +129,40 @@ static void saveSessions() {
   s_sessDirty = false;
 }
 
+// Which session to replace when one is needed: a is "older" than b.
+static bool older(int a, int b) {
+  if (s_sess[a].lastSeen != s_sess[b].lastSeen) return s_sess[a].lastSeen < s_sess[b].lastSeen;
+  return s_usedMs[a] < s_usedMs[b];
+}
+
 static const char *newSession(Role role, int user = 0, uint16_t gen = 0) {
   int slot = -1;
-  uint32_t oldest = UINT32_MAX;
-  for (int i = 0; i < MAX_SESSIONS; i++) {
-    if (!s_sess[i].tok[0]) { slot = i; break; }
-    if (s_sess[i].lastSeen < oldest) { oldest = s_sess[i].lastSeen; slot = i; }  // replace least recent
+  // A musician already signed in on PER_USER_MAX devices replaces their own oldest,
+  // so one device signing in over and over can't push everyone else out.
+  if (role == Role::User) {
+    int mine = 0, oldestMine = -1;
+    for (int i = 0; i < MAX_SESSIONS; i++)
+      if (s_sess[i].tok[0] && s_sess[i].role == (uint8_t)Role::User && s_sess[i].user == user) {
+        mine++;
+        if (oldestMine < 0 || older(i, oldestMine)) oldestMine = i;
+      }
+    if (mine >= PER_USER_MAX) slot = oldestMine;
+  }
+  if (slot < 0)
+    for (int i = 0; i < MAX_SESSIONS; i++) if (!s_sess[i].tok[0]) { slot = i; break; }
+  if (slot < 0) {   // all in use: replace the least recently used, musicians before admins
+    for (int pass = 0; pass < 2 && slot < 0; pass++)
+      for (int i = 0; i < MAX_SESSIONS; i++) {
+        if (pass == 0 && s_sess[i].role == (uint8_t)Role::Admin) continue;
+        if (slot < 0 || older(i, slot)) slot = i;
+      }
   }
   randomHex(s_sess[slot].tok, 16);
   s_sess[slot].role = (uint8_t)role;
   s_sess[slot].user = user;
   s_sess[slot].gen = gen;
   s_sess[slot].lastSeen = nowUnix();
+  s_usedMs[slot] = millis();
   saveSessions();
   if (role == Role::User) logf("musician %d signed in (session %d)", user, slot);
   else logf("%s signed in (session %d)", roleName(role), slot);
@@ -232,8 +256,10 @@ Who whoIs(AsyncWebServerRequest *r) {
   if (tok.length() != 32) return w;
   {
     std::lock_guard<std::mutex> lk(mtx);
-    for (auto &s : s_sess) {
+    for (int i = 0; i < MAX_SESSIONS; i++) {
+      Session &s = s_sess[i];
       if (s.tok[0] && sameText(s.tok, tok.c_str())) {
+        s_usedMs[i] = millis();
         uint32_t now = nowUnix();
         if (now && now - s.lastSeen > 86400) { s.lastSeen = now; s_sessDirty = true; }
         w.role = (Role)s.role;
