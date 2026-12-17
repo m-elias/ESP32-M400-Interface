@@ -65,7 +65,7 @@ refresh();setInterval(refresh,2000);
 static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
-  <div class="card-cols">
+  <div class="cards">
   <div class="card">
     )rawliteral" H2 R"rawliteral(Soundboard</h2>
     <div class="form-group"><label for="host">Address</label>
@@ -91,11 +91,8 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
       <span>Reverse the knob's direction</span><input type="checkbox" id="rev" style="width:28px;height:28px;flex:none"></label>
     <button class="touch-button" onclick="saveKnob()">Save</button>
   </div>
-  </div>
-
-  <div class="card-cols">
   )rawliteral" WEBUI_CARD_ACCENT WEBUI_CARD_ADMIN_PASSWORD R"rawliteral(
-  <div class="col">)rawliteral" WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN R"rawliteral(</div>
+  )rawliteral" WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN R"rawliteral(
   )rawliteral" WEBUI_CARD_DEVICE(" and the soundboard link") R"rawliteral(
   </div>
   )rawliteral" WEBUI_RECOVERY_INFO R"rawliteral(

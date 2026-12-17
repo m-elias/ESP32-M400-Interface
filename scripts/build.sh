@@ -14,6 +14,7 @@ set -euo pipefail
 SKETCH_DIR="${1:?sketch dir}"
 BOARD="${2:?board: lilygo-poe | wt32-eth01 | elecrow-rotary-2in1}"
 VERSION="${3:-$(git -C "$(dirname "$0")/.." describe --tags --always --dirty 2>/dev/null || echo dev)}"
+case "$VERSION" in [0-9]*) VERSION="v$VERSION" ;; esac   # versions read v0.3.27 everywhere
 
 # The soundboard boards are a classic ESP32 with 4 MB flash. min_spiffs gives two 1.9 MB
 # app slots for updates over the network (the default only has 1.25 MB each).
