@@ -10,6 +10,7 @@
 #include "mixer.h"
 #include "users.h"
 #include "icons.h"
+#include "schedule.h"
 #include "src/webui/webui.h"
 #include "src/webui/net.h"
 #include <Preferences.h>
@@ -503,6 +504,7 @@ void appMe(String &j, const auth::Who &who) {
 void appBackup(String &j, bool secrets) {
   j += ",\"mixer\":" + mixer::settingsJson();
   j += ",\"users\":" + users::listJson(secrets);
+  j += ",\"schedule\":" + schedule::json();
 }
 
 // Signed out everywhere (-1) or one musician: close their open pages too.
@@ -514,7 +516,20 @@ void appSignedOut(int user) {
 
 namespace web {
 
+// Aux mute at power-up and unmute times (Settings page).
+static void addScheduleRoutes() {
+  webui::server().on("/api/schedule", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, schedule::json()); });
+  webui::server().on("/api/schedule", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e;
+    if (r->hasParam("tz", true)) e = schedule::setZone(formArg(r, "tz"));
+    if (e.isEmpty() && r->hasParam("pu", true)) e = schedule::setPowerUpMutes((uint16_t)formArg(r, "pu").toInt());
+    if (e.isEmpty() && r->hasParam("times", true)) e = schedule::setTimes(formArg(r, "times"));
+    sendResult(r, e, schedule::json());
+  });
+}
+
 void begin() {
+  addScheduleRoutes();
   addUserRoutes();     // before the library's /api/me (a plain "/api/me" also matches "/api/me/...")
   addPhoneRoutes();
   addMixerRoutes();

@@ -854,6 +854,34 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   </div>
   </div>
+  <div class="card" id="sched" style="scroll-margin-top:110px">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Aux mute schedule</h2>
+    <p class="hint">Mutes the auxes below every time the M-400 powers up, and unmutes them at the times you set. Turning the soundboard off and on doesn't mute anything while the M-400 stays on.</p>
+    <div class="card-cols" style="margin:0">
+      <div class="col" style="gap:0">
+        <div class="status-item"><span>Clock</span><span id="clk">…</span></div>
+        <div class="form-group"><label for="tz">Time zone</label>
+          <select id="tz">
+            <option value="PST8PDT,M3.2.0,M11.1.0">Pacific</option>
+            <option value="MST7MDT,M3.2.0,M11.1.0">Mountain</option>
+            <option value="CST6">Saskatchewan (no daylight time)</option>
+            <option value="CST6CDT,M3.2.0,M11.1.0">Central</option>
+            <option value="EST5EDT,M3.2.0,M11.1.0">Eastern</option>
+            <option value="AST4ADT,M3.2.0,M11.1.0">Atlantic</option>
+            <option value="NST3:30NDT,M3.2.0,M11.1.0">Newfoundland</option>
+            <option value="UTC0">UTC</option>
+          </select></div>
+        <label>Mute when the M-400 powers up</label>
+        <div class="auxgrid" id="puAux"></div>
+      </div>
+      <div class="col" style="gap:0">
+        <label>Unmute times</label>
+        <div id="times"></div>
+        <button class="touch-button secondary" style="align-self:center" onclick="addTime()">Add an unmute time</button>
+      </div>
+    </div>
+    <button class="touch-button" style="margin-top:12px" onclick="saveSched()">Save schedule</button>
+  </div>
   <div class="card-cols">
   )rawliteral" WEBUI_CARD_ACCENT R"rawliteral(
   <div class="card">
@@ -892,6 +920,57 @@ function show(s){
   for(const k of ['simLatency','simDrop','simBusy','simActivity']) $(k).value=s[k];
 }
 async function load(){ try{ show(await (await fetch('/api/mixer/settings')).json()); }catch(e){} }
+// ---- aux mute schedule ----
+const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+let schAux=[], schTimes=[];
+const schEsc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
+const schLabel=a=>{ const n=(schAux[a-1]||'').trim(); return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:''); };
+function schGrid(id,mask){
+  return '<div class="auxgrid" id="'+id+'">'+Array.from({length:16},(_,k)=>{const on=mask&(1<<k);
+    return `<label class="${on?'on':''}"><input type="checkbox" value="${k}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${schEsc(schLabel(k+1))}</label>`;}).join('')+'</div>';
+}
+const schMask=box=>[...box.querySelectorAll('input:checked')].reduce((m,i)=>m|(1<<+i.value),0);
+function drawTimes(){
+  $('times').innerHTML=schTimes.length?schTimes.map((t,i)=>{
+    const hh=String(Math.floor(t.minute/60)).padStart(2,'0'), mm=String(t.minute%60).padStart(2,'0');
+    return `<div style="margin:8px 0;padding:10px;border:1px solid #3a4658;border-radius:10px">
+      <div class="seg" id="d${i}">${DAYS.map((d,k)=>`<button type="button" style="padding:10px 0;min-width:0" class="${t.days&(1<<k)?'on':''}" onclick="this.classList.toggle('on')">${d}</button>`).join('')}</div>
+      <div class="form-group" style="margin-top:10px"><label for="t${i}">Unmute at</label><input type="time" id="t${i}" value="${hh}:${mm}" style="width:100%;min-height:48px;font-size:18px"></div>
+      ${schGrid('a'+i,t.auxes)}
+      <div style="text-align:center"><button class="touch-button danger" onclick="delTime(${i})">Remove</button></div></div>`;
+  }).join(''):'<p class="hint">No unmute times yet.</p>';
+}
+function readTimes(){
+  schTimes=schTimes.map((t,i)=>{
+    const days=[...$('d'+i).querySelectorAll('button')].reduce((m,b,k)=>m|(b.classList.contains('on')?1<<k:0),0);
+    const [h,m]=($('t'+i).value||'00:00').split(':').map(Number);
+    return {days,minute:h*60+m,auxes:schMask($('a'+i))};
+  });
+}
+function addTime(){ readTimes(); if(schTimes.length>=8){msg('At most 8 unmute times.',false);return;} schTimes.push({days:1,minute:585,auxes:schMask($('puAux'))}); drawTimes(); }
+function delTime(i){ readTimes(); schTimes.splice(i,1); drawTimes(); }
+async function loadSched(){
+  try{
+    const n=await (await fetch('/api/mixer/names')).json(); schAux=n.aux||[];
+    const s=await (await fetch('/api/schedule')).json();
+    $('tz').value=s.tz; schTimes=s.times;
+    $('puAux').outerHTML=schGrid('puAux',s.powerUp);
+    drawTimes(); showClock(s);
+  }catch(e){}
+}
+function showClock(s){ $('clk').textContent=s.clock||'not set yet (needs the internet)'; }
+setInterval(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
+async function saveSched(){
+  readTimes();
+  for(const t of schTimes){
+    if(!t.days){msg('Pick at least one day for each unmute time.',false);return;}
+    if(!t.auxes){msg('Pick at least one aux for each unmute time.',false);return;}
+  }
+  const r=await post('/api/schedule',{tz:$('tz').value,pu:schMask($('puAux')),times:schTimes.map(t=>[t.days,t.minute,t.auxes].join(',')).join(';')});
+  if(!r.ok){msg(r.text,false);return;}
+  const s=JSON.parse(r.text); showClock(s); msg('Schedule saved.',true);
+}
+loadSched();
 async function save(data,what){
   const r=await post('/api/mixer/settings',data);
   if(!r.ok){ msg(r.text,false); return; }

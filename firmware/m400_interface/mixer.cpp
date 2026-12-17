@@ -706,6 +706,17 @@ void clearStats() {
 }
 void setLogPolls(bool on) { std::lock_guard<std::mutex> lk(mtx); s_logPolls = on; }
 
+bool answering() {
+  std::lock_guard<std::mutex> lk(mtx);
+  return s_st.lastOkMs && s_st.timeoutsInRow < NO_REPLY_AFTER;
+}
+
+void note(const char *text) {
+  Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, text);
+  std::lock_guard<std::mutex> lk(mtx);
+  logAdd(2, false, 0, text);
+}
+
 void clearLog() { std::lock_guard<std::mutex> lk(mtx); for (auto &e : s_log) e.seq = 0; }
 
 // ---- public: JSON ----------------------------------------------------------------

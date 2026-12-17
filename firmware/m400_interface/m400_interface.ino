@@ -31,6 +31,7 @@
 #include "settings.h"
 #include "users.h"
 #include "mixer.h"
+#include "schedule.h"
 #include "src/webui/webui.h"   // shared network, sign-in, updates and pages (esp-webui-core)
 #include "src/webui/net.h"
 
@@ -47,6 +48,7 @@ void setup() {
   settings::begin();
   users::begin();
   mixer::begin();
+  schedule::begin();
   webui::begin();      // firmware-update checks, sign-in, network
   web::begin();        // the soundboard's own pages and APIs
   webui::start();      // the shared pages and APIs, then the server
@@ -55,6 +57,7 @@ void setup() {
 void loop() {
   webui::loop();
   mixer::loop();
+  schedule::loop();
   web::loop();
 
 #ifdef OTA_TEST_CRASH
