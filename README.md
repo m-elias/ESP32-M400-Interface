@@ -148,7 +148,7 @@ shortened on phones):
 M-400 powers up, and unmuted at set days and times (up to 8). The M-400 counts
 as powered up when it starts answering after 10 s or more of silence, so
 restarting the soundboard while the M-400 stays on mutes nothing. The clock
-comes from the internet (NTP) in the chosen time zone; each mute and unmute is
+comes from the internet (NTP) in the chosen time zone (including the year-round zones such as Manitoba Standard Time); each mute and unmute is
 noted in the Diagnostics log. An unmute time that passes while the M-400 is off
 is skipped (it stays muted until the next one).
 

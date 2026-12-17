@@ -862,25 +862,33 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
         <div class="status-item"><span>Clock</span><span id="clk">…</span></div>
         <div class="form-group"><label for="tz">Time zone</label>
           <select id="tz">
+            <optgroup label="Same time all year">
+            <option value="MBT5">Manitoba Standard Time (UTC−5)</option>
+            <option value="&lt;-06&gt;6">UTC−6 (Saskatchewan, Alberta)</option>
+            <option value="&lt;-07&gt;7">UTC−7 (British Columbia)</option>
+            <option value="UTC0">UTC</option>
+            </optgroup>
+            <optgroup label="Clocks change in March and November">
             <option value="PST8PDT,M3.2.0,M11.1.0">Pacific</option>
             <option value="MST7MDT,M3.2.0,M11.1.0">Mountain</option>
-            <option value="CST6">Saskatchewan (no daylight time)</option>
             <option value="CST6CDT,M3.2.0,M11.1.0">Central</option>
             <option value="EST5EDT,M3.2.0,M11.1.0">Eastern</option>
             <option value="AST4ADT,M3.2.0,M11.1.0">Atlantic</option>
             <option value="NST3:30NDT,M3.2.0,M11.1.0">Newfoundland</option>
-            <option value="UTC0">UTC</option>
-          </select></div>
+            </optgroup>
+          </select>
+          <p class="hint">Saved when you pick it.</p></div>
         <label>Mute when the M-400 powers up</label>
         <div class="auxgrid" id="puAux"></div>
+        <button class="touch-button" style="align-self:center" onclick="savePu()">Save power-up mutes</button>
       </div>
       <div class="col" style="gap:0">
         <label>Unmute times</label>
         <div id="times"></div>
         <button class="touch-button secondary" style="align-self:center" onclick="addTime()">Add an unmute time</button>
+        <button class="touch-button" style="align-self:center;margin-top:10px" onclick="saveTimes()">Save unmute times</button>
       </div>
     </div>
-    <button class="touch-button" style="margin-top:12px" onclick="saveSched()">Save schedule</button>
   </div>
   <div class="card-cols">
   )rawliteral" WEBUI_CARD_ACCENT R"rawliteral(
@@ -937,7 +945,7 @@ function drawTimes(){
       <div class="seg" id="d${i}">${DAYS.map((d,k)=>`<button type="button" style="padding:10px 0;min-width:0" class="${t.days&(1<<k)?'on':''}" onclick="this.classList.toggle('on')">${d}</button>`).join('')}</div>
       <div class="form-group" style="margin-top:10px"><label for="t${i}">Unmute at</label><input type="time" id="t${i}" value="${hh}:${mm}" style="width:100%;min-height:48px;font-size:18px"></div>
       ${schGrid('a'+i,t.auxes)}
-      <div style="text-align:center"><button class="touch-button danger" onclick="delTime(${i})">Remove</button></div></div>`;
+      <button class="touch-button danger" style="display:block;margin:10px auto 0" onclick="delTime(${i})">Remove</button></div>`;
   }).join(''):'<p class="hint">No unmute times yet.</p>';
 }
 function readTimes(){
@@ -960,16 +968,21 @@ async function loadSched(){
 }
 function showClock(s){ $('clk').textContent=s.clock||'not set yet (needs the internet)'; }
 setInterval(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
-async function saveSched(){
+async function schPost(data,what){
+  const r=await post('/api/schedule',data);
+  if(!r.ok){msg(r.text,false);return;}
+  showClock(JSON.parse(r.text)); msg(what+' saved.',true);
+}
+function savePu(){ schPost({pu:schMask($('puAux'))},'Power-up mutes'); }
+function saveTimes(){
   readTimes();
   for(const t of schTimes){
     if(!t.days){msg('Pick at least one day for each unmute time.',false);return;}
     if(!t.auxes){msg('Pick at least one aux for each unmute time.',false);return;}
   }
-  const r=await post('/api/schedule',{tz:$('tz').value,pu:schMask($('puAux')),times:schTimes.map(t=>[t.days,t.minute,t.auxes].join(',')).join(';')});
-  if(!r.ok){msg(r.text,false);return;}
-  const s=JSON.parse(r.text); showClock(s); msg('Schedule saved.',true);
+  schPost({times:schTimes.map(t=>[t.days,t.minute,t.auxes].join(',')).join(';')},'Unmute times');
 }
+$('tz').onchange=()=>schPost({tz:$('tz').value},'Time zone');
 loadSched();
 async function save(data,what){
   const r=await post('/api/mixer/settings',data);
