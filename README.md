@@ -93,7 +93,8 @@ numbers, not their name). The sign-in page doesn't say this, so tell them
 when you add or reset them. Their page has:
 
 - a **Mix** list with only the auxes the admin ticked for them (named as on
-  the M-400, e.g. `IEM1 L`), the mix level and the channel faders;
+  the M-400, e.g. `IEM1 L`), the mix level with a **Mute** button, and the
+  channel faders;
 - **Save my mix** / **Recall my mix**: one saved mix each, which can be put
   back on any of their auxes (handy when they get a different pack);
 - **Password** and **Sign out**.
@@ -126,7 +127,7 @@ choice.
 Sign in as admin (set on first start). Tabs (Diagnostics and Network are
 shortened on phones):
 
-- **Mix**: pick an AUX, move its channel faders and its level. Changes made at
+- **Mix**: pick an AUX, move its channel faders and its level, mute it. Changes made at
   the console show up within about a second. A banner says when the mixer is
   simulated or not answering, with a link to the setting or to Diagnostics.
 - **Diagnostics**: link state and counters, a command console with a command

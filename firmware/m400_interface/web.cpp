@@ -285,6 +285,9 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
     int aux = 0; char lv[12] = "";
     if (sscanf(v, "%d,%11s", &aux, lv) == 2)
       mixer::setAuxMaster(aux, !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv));
+  } else if (k == 'u') {                                 // "u:aux,0|1" mute the aux master
+    int aux = 0, m = 0;
+    if (sscanf(v, "%d,%d", &aux, &m) == 2) mixer::setAuxMute(aux, m != 0);
   } else if (k == 'l') {
     std::lock_guard<std::mutex> lk(s_clMtx);
     if (Client *cl = clientFor(c->id(), false)) {

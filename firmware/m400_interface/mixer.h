@@ -56,6 +56,7 @@ uint32_t namesVersion();
 // ---- changes from the web pages --------------------------------------------
 void setSend(int in, int aux, int16_t level);
 void setAuxMaster(int aux, int16_t level);
+void setAuxMute(int aux, bool muted);     // the aux master's mute (MUC)
 // A page showing an aux: polled while at least one viewer has it open.
 void watch(int viewer, int aux);         // aux 0 = none
 void unwatch(int viewer);
@@ -74,7 +75,7 @@ void   setLogPolls(bool on);                // keep routine polls in the log (a 
 String statusJson();                     // link state, counters, timing
 String settingsJson();
 String namesJson();                      // {"in":[...],"aux":[...],"shown":[...]}
-String auxJson(int aux);                 // {"a":n,"m":lvl,"s":[lvl per shown input]}
+String auxJson(int aux);                 // {"a":n,"m":lvl,"mu":-1|0|1,"s":[lvl per shown input]}
 // Traffic log entries after `since` (sequence number), oldest first.
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut);
 uint32_t logSeq();
