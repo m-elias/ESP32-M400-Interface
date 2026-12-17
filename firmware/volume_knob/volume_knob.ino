@@ -12,7 +12,7 @@
 //   Push        mute / unmute (on release). While muted, any turn also unmutes (level unchanged).
 //   Hold 2 s    brightness: turn to change, push to save (closes itself after 15 s).
 //   Swipe       the network details (Wi-Fi, signal, address, soundboard); any swipe, tap, turn or
-//               push goes back (or after 20 s).
+//               push goes back (or after 20 s). While the screen is off, a swipe only wakes it.
 //   Screen      off while the M-400 (or the soundboard) isn't answering; a touch lights it briefly.
 //
 // First start: the screen shows the hotspot VolumeKnob-XXXX; join it and open 192.168.4.1: create
@@ -153,21 +153,20 @@ void loop() {
   s_wasDown = down;
 
   hw::Gesture gesture = hw::takeGesture();
-  const bool swipe = gesture != hw::Gesture::None && gesture != hw::Gesture::Tap;
 
   if (!lit && (turns || shortPress || down || gesture != hw::Gesture::None || hw::touching())) {
     s_wakeUntil = now + KNOB_WAKE_MS;                  // a touch only wakes the screen
     if (down) s_longDone = true;                       // its release isn't a push either
-    turns = 0; shortPress = false;
-    if (!swipe) gesture = hw::Gesture::None;           // a swipe still opens the details below
+    turns = 0; shortPress = false; gesture = hw::Gesture::None;
   }
+  const bool swiped = gesture != hw::Gesture::None && gesture != hw::Gesture::Tap;
 
   // ---- swipe: network details; any swipe, tap, turn or push goes back ----
   if (s_mode == Mode::Info) {
-    if (swipe || gesture == hw::Gesture::Tap || turns || shortPress || now - s_modeAt > KNOB_INFO_MS) {
+    if (swiped || gesture == hw::Gesture::Tap || turns || shortPress || now - s_modeAt > KNOB_INFO_MS) {
       s_mode = Mode::Normal; turns = 0; shortPress = false;   // the turn or push only closes it
     }
-  } else if (s_mode == Mode::Normal && swipe) {
+  } else if (s_mode == Mode::Normal && swiped) {
     s_mode = Mode::Info; s_modeAt = now;
     s_wakeUntil = now + KNOB_INFO_MS;                  // keep it lit while it's open
   }

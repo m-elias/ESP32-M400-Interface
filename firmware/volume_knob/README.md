@@ -25,7 +25,7 @@ single-gang or a 2-gang plate.
 | **Turn** | The mix level: 1 dB per click near the top, 2 dB below −20 dB, 5 dB below −40 dB, then off. Turning quickly moves 2–3× further. Never above *Max level*. |
 | **Push** | Mute / unmute (when you let go). While muted, turning also unmutes, at the same level. |
 | **Hold 2 s** | Brightness: turn to change, push to save. Closes itself after 15 s. |
-| **Swipe** | Network details: Wi-Fi network and signal, address, name, soundboard connection, firmware. Any swipe, tap, turn or push goes back (or after 20 s). |
+| **Swipe** | Network details: Wi-Fi network and signal, address, name, soundboard connection, firmware. Any swipe, tap, turn or push goes back (or after 20 s). While the screen is off, a swipe only wakes it. |
 | **Screen** | Level and an arc; red with MUTED when muted; an amber mark and MAX LEVEL at the limit. |
 | **Mixer off** | After a minute without the M-400 (or the soundboard) answering, the screen turns off. A touch lights it for 12 s ("Sound system is off") and changes nothing. |
 
