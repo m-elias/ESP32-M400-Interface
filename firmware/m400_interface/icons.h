@@ -1,7 +1,8 @@
 // ESP32-M400-Interface — default home-screen icons (PNG), drawn for this project
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Full squares, everything inside the middle 80% (safe for round launchers).
-// Replace them from Settings > Appearance > Home-screen icon (kept on the device).
+// Served by esp-webui-core through appIcons() (web.cpp); a picture uploaded on the
+// Settings page (Home-screen icon card) replaces them on that device.
 #pragma once
 #include <Arduino.h>
 

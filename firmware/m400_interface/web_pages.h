@@ -33,7 +33,6 @@ const char USERS_PAGE[] PROGMEM = PAGE_HEAD("Users - " APP_NAME) R"rawliteral(
 </div>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 
 // ---- musicians ----
@@ -320,8 +319,6 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);
-  clearTimeout(msg.t); if(ok) msg.t=setTimeout(()=>m.style.display='none',4000);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 let names=null, shown=[], aux=0, link=null, me=null, ready=false;   // me: the musician (null = admin)
 try{ aux=+localStorage.getItem('mixAux')||1; }catch(e){ aux=1; }
@@ -690,7 +687,6 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 let names={in:[],aux:[]};
@@ -889,31 +885,12 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   <div class="card-cols">
   )rawliteral" WEBUI_CARD_ACCENT R"rawliteral(
-  <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Home-screen icon</h2>
-    <div class="row" id="iconShapes" style="gap:14px;align-items:center;flex-wrap:wrap">
-      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:22%;flex:none">
-      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:34%;flex:none">
-      <img src="/icon-192.png" alt="" style="width:64px;height:64px;border-radius:50%;flex:none">
-    </div>
-    <p class="hint" id="iconHint">Shown when a phone adds this page to its home screen. Phones cut it to their own shape (as above), so keep what matters in the middle.</p>
-    <div class="form-group" style="margin-top:10px">
-      <input type="file" id="iconFile" accept="image/*" onchange="pickIcon()">
-      <p class="hint">Any square-ish picture; it's cropped to a square. Fill the whole square with a background (transparent parts get the colour below) and keep the subject inside the middle 80%.</p>
-    </div>
-    <div class="status-item"><span>Background</span>
-      <input type="color" id="iconBg" value="#ffffff" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="drawIcon()"></div>
-    <div class="btn-row" style="margin-top:10px">
-      <button class="touch-button" id="iconSave" onclick="saveIcon()" disabled>Save icon</button>
-      <button class="touch-button secondary" onclick="defaultIcon()">Default icon</button>
-    </div>
-  </div>
+  )rawliteral" WEBUI_CARD_ICON R"rawliteral(
   )rawliteral" WEBUI_CARD_DEVICE(" and the mixer settings") R"rawliteral(
   </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 let sim=false;
 function seg(){ $('modeSeg').querySelectorAll('button').forEach(b=>b.className=(b.dataset.v=='1')==sim?'on':''); }
@@ -1031,47 +1008,5 @@ async function save(data,what){
 function saveLink(){ save({sim:sim?'1':'0',baud:$('baud').value,timeout:$('timeout').value,gap:$('gap').value},'Link settings'); }
 function saveShown(){ save({shown:$('shown').value},'Channels'); }
 function saveSim(){ save({simLatency:$('simLatency').value,simDrop:$('simDrop').value,simBusy:$('simBusy').value,simActivity:$('simActivity').value},'Simulator settings'); }
-let iconImg=null;
-function pickIcon(){
-  const f=$('iconFile').files[0]; if(!f) return;
-  const img=new Image();
-  img.onload=()=>{ iconImg=img; drawIcon(); $('iconSave').disabled=false; };
-  img.onerror=()=>msg('That file isn\'t a picture this browser can read.',false);
-  img.src=URL.createObjectURL(f);
-}
-function iconTo(size,bg){
-  const c=document.createElement('canvas'); c.width=c.height=size;
-  const g=c.getContext('2d');
-  if(bg){ g.fillStyle=$('iconBg').value; g.fillRect(0,0,size,size); }
-  const s=Math.min(iconImg.width,iconImg.height);
-  g.drawImage(iconImg,(iconImg.width-s)/2,(iconImg.height-s)/2,s,s,0,0,size,size);
-  return c;
-}
-function showIcon(url,note){
-  $('iconShapes').querySelectorAll('img').forEach(i=>i.src=url);
-  $('iconHint').textContent=note;
-}
-function drawIcon(){
-  if(!iconImg) return;
-  showIcon(iconTo(192,true).toDataURL(),'New icon (not saved yet), as round, squircle and rounded-square phones would cut it.');
-}
-async function saveIcon(){
-  const blob=(c)=>new Promise(res=>c.toBlob(res,'image/png'));
-  const fd=new FormData();
-  // Android wants a large icon; JPEG keeps it small (the device has 128 kB for files).
-  let big=null;
-  for(const q of [0.92,0.85,0.75,0.6]){ big=await new Promise(res=>iconTo(512,true).toBlob(res,'image/jpeg',q)); if(big.size<64*1024) break; }
-  fd.append('icon-512',big,'icon-512.jpg');
-  fd.append('icon-180',await blob(iconTo(180,true)),'icon-180.png');
-  const r=await fetch('/api/settings/icon',{method:'POST',body:fd});
-  if(!r.ok){ msg(await r.text(),false); return; }
-  msg('Icon saved. Phones pick it up when the page is added to the home screen again.',true);
-  showIcon('/icon-192.png?'+Date.now(),'Saved. Phones cut it to their own shape (as above).'); $('iconSave').disabled=true;
-}
-async function defaultIcon(){
-  const r=await post('/api/settings/icon/default',{});
-  msg(r.ok?'Back to the built-in icon.':r.text,r.ok);
-  showIcon('/icon-192.png?'+Date.now(),'Built-in icon.');
-}
 load();
 </script></body></html>)rawliteral";
