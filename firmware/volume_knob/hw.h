@@ -15,6 +15,7 @@ Arduino_GFX *gfx();                // draw here (an off-screen canvas)
 void show();                       // copy the canvas to the screen
 
 void backlight(uint8_t percent);   // 0 = off
+void resyncScreen();               // restart the panel's refresh (after flash writes upset it)
 
 int  takeTurns();                  // detents turned since the last call (+ clockwise)
 bool buttonDown();                 // debounced
