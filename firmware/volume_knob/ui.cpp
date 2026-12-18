@@ -115,7 +115,8 @@ static void drawMessage(Arduino_GFX *g, const View &v) {
   center(g, v.line2, 322, u8g2_font_fub14_tr, HINT);
 }
 
-// Firmware upload: drawn behind a dark backlight (shown only if the backlight comes on).
+// Mostly one plain colour: while flash is written the panel repeats stale lines, which
+// on a plain background look the same, so this screen stays readable during an upload.
 static void drawUpdating(Arduino_GFX *g, const View &) {
   g->fillScreen(BG);
   center(g, "Updating", 240, u8g2_font_fub25_tr, TEXT);
