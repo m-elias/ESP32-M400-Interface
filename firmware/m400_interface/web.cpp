@@ -51,7 +51,17 @@ static AsyncWebSocket ws("/ws");
 struct Client {
   uint32_t id; uint8_t aux; bool log, polls; uint32_t auxVer, namesVer, logSeq, linkAt;
   int8_t user; uint16_t gen; uint32_t usersVer;   // user -1 = admin
+  uint32_t backedUpSince;                          // its send queue stopped emptying (0 = fine)
 };
+// Memory: each message waiting for a page is a copy, and this board has only about
+// 60 KB free. A page that stops reading (laptop asleep, tab in the background, phone
+// out of range) used to collect up to 32 messages, enough to run the board out of
+// memory and restart it. So: at most a few waiting per page, nothing new sent while
+// memory is short, and a page that hasn't read anything for 20 s is closed (it
+// reconnects by itself when it wakes).
+static constexpr size_t   PAGE_QUEUE_MAX   = 3;
+static constexpr uint32_t PAGE_STUCK_MS    = 20000;
+static constexpr uint32_t LOW_MEMORY_BYTES = 20000;
 // lwIP in this core allows 16 TCP connections in all, so about 12 open mix
 // pages at once (phones drop theirs when the screen locks) plus a few for
 // page loads.
@@ -68,7 +78,7 @@ static void dropUser(int id) { if (id >= 0 && id < users::MAX) s_dropUsers |= 1U
 static Client *clientFor(uint32_t id, bool create) {   // s_clMtx held
   for (auto &c : s_cl) if (c.id == id) return &c;
   if (!create) return nullptr;
-  for (auto &c : s_cl) if (!c.id) { c = Client{id, 0, false, false, 0, 0, 0, 0, -1, 0, 0}; return &c; }
+  for (auto &c : s_cl) if (!c.id) { c = Client{id, 0, false, false, 0, 0, 0, 0, -1, 0, 0, 0}; return &c; }
   return nullptr;
 }
 
@@ -155,7 +165,17 @@ static void wsLoop() {
   const bool dropAll = s_dropAll;
   const uint32_t dropUsers = s_dropUsers;
   s_dropAll = false; s_dropUsers = 0;
+  // A memory line in the Diagnostics log every 10 minutes, and whenever the lowest drops.
+  static uint32_t lastMemNote = 0, lowestNoted = 0xFFFFFFFF;
+  const uint32_t freeNow = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
+  if (now - lastMemNote > 600000 || lowest + 4096 < lowestNoted) {
+    lastMemNote = now; lowestNoted = lowest;
+    char b[96]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, %u live pages",
+                         (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024), (unsigned)ws.count());
+    mixer::note(b);
+  }
   if (!ws.count()) return;
+  const bool memoryShort = freeNow < LOW_MEMORY_BYTES;
   const uint32_t nv = mixer::namesVersion();
   std::lock_guard<std::mutex> lk(s_clMtx);
   bool polls = false;
@@ -172,7 +192,17 @@ static void wsLoop() {
       if (cl.aux && !users::allowed(cl.user, cl.aux)) { cl.aux = 0; mixer::watch(cl.id, 0); }
       c->text("{\"t\":\"me\"}");
     }
-    if (!c->canSend()) continue;                            // slow phone: catch up next time
+    if (c->queueLen() >= PAGE_QUEUE_MAX || !c->canSend()) {  // not reading: catch up later
+      if (!cl.backedUpSince) cl.backedUpSince = now | 1;
+      else if (now - cl.backedUpSince > PAGE_STUCK_MS) {
+        char b[80]; snprintf(b, sizeof(b), "closed a live page that stopped reading (%s)", c->remoteIP().toString().c_str());
+        mixer::note(b);
+        mixer::unwatch(cl.id); c->close(); cl.id = 0;
+      }
+      continue;
+    }
+    cl.backedUpSince = 0;
+    if (memoryShort) continue;                              // catch up when memory is back
     if (cl.namesVer != nv) { cl.namesVer = nv; c->text("{\"t\":\"names\"," + mixer::namesJson().substring(1)); }
     if (cl.aux) {
       const uint32_t av = mixer::auxVersion(cl.aux);

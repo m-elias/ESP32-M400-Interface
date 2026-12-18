@@ -139,6 +139,7 @@ String setTimes(const String &list) {
   memcpy(s_times, t, sizeof(s_times));
   prefs.putBytes("times", s_times, sizeof(s_times));
   for (int &k : s_firedKey) k = -1;
+  s_lastMinute = -1;            // check this minute again: a time saved for right now still fires
   return "";
 }
 
