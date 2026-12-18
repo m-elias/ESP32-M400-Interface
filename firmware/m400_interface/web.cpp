@@ -165,10 +165,10 @@ static void wsLoop() {
   const bool dropAll = s_dropAll;
   const uint32_t dropUsers = s_dropUsers;
   s_dropAll = false; s_dropUsers = 0;
-  // A memory line in the Diagnostics log every 10 minutes, and whenever the lowest drops.
+  // A memory line in the Diagnostics log every 10 minutes, and whenever the lowest drops 16 KB.
   static uint32_t lastMemNote = 0, lowestNoted = 0xFFFFFFFF;
   const uint32_t freeNow = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
-  if (now - lastMemNote > 600000 || lowest + 4096 < lowestNoted) {
+  if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
     char b[96]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, %u live pages",
                          (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024), (unsigned)ws.count());
