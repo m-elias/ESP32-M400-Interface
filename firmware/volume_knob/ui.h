@@ -11,6 +11,7 @@ enum class Screen : uint8_t {
   Setup,        // first setup: join the hotspot
   Brightness,   // long-press setting
   Info,         // swipe: network and connection details
+  Updating,     // firmware upload running: plain screen (it holds best while flash is written)
 };
 
 struct View {

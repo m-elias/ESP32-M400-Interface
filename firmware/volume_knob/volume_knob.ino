@@ -47,8 +47,7 @@ static uint32_t s_badSince = 0;      // mixer or connection not right since (0 =
 static uint32_t s_wakeUntil = 0;     // screen lit by a touch while "off"
 static uint8_t s_shownBri = 255;
 
-// A firmware upload is running: the screen scrambles while flash is written, so it's
-// kept dark until the device restarts (or the upload fails or stalls).
+// A firmware upload is running (set from the web server's task; the loop shows it).
 static volatile bool s_updating = false;
 namespace webui { void appUpdating(bool on) { s_updating = on; } }
 
@@ -134,15 +133,21 @@ void loop() {
   webui::loop();
   const uint32_t now = millis();
 
-  // ---- firmware upload: dark until it restarts; back on if it fails or stalls 20 s ----
+  // ---- firmware upload: a plain "Updating" screen until it restarts; the panel's refresh
+  //      is restarted every 2 s so it can't drift off. Back to normal if it fails or stalls 20 s.
   static bool s_wasUpdating = false;
   static size_t s_upBytes = 0;
-  static uint32_t s_upMovedAt = 0;
+  static uint32_t s_upMovedAt = 0, s_resyncAt = 0;
   if (s_updating) {
-    if (!s_wasUpdating) { s_wasUpdating = true; s_upBytes = 0; s_upMovedAt = now; }
+    if (!s_wasUpdating) {
+      s_wasUpdating = true; s_upBytes = 0; s_upMovedAt = s_resyncAt = now;
+      ui::View u; memset(&u, 0, sizeof(u)); u.screen = ui::Screen::Updating;
+      ui::draw(u);
+      setBacklight(S.brightness);
+    }
     if (ota::uploadedBytes() != s_upBytes) { s_upBytes = ota::uploadedBytes(); s_upMovedAt = now; }
     if (now - s_upMovedAt > 20000) s_updating = false;
-    setBacklight(0);
+    if (now - s_resyncAt > 2000) { s_resyncAt = now; hw::resyncScreen(); }
     hw::takeTurns(); hw::takeGesture();                  // ignore input meanwhile
     delay(5);
     return;

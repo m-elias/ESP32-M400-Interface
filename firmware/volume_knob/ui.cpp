@@ -115,6 +115,14 @@ static void drawMessage(Arduino_GFX *g, const View &v) {
   center(g, v.line2, 322, u8g2_font_fub14_tr, HINT);
 }
 
+// Mostly one plain colour: while flash is written the panel repeats stale lines, which
+// on a plain background look the same, so this screen stays readable during an upload.
+static void drawUpdating(Arduino_GFX *g, const View &) {
+  g->fillScreen(BG);
+  center(g, "Updating", 240, u8g2_font_fub25_tr, TEXT);
+  center(g, "Restarts when done", 290, u8g2_font_fub14_tr, HINT);
+}
+
 static void drawSetup(Arduino_GFX *g, const View &v) {
   g->fillScreen(BG);
   center(g, "SETUP", 140, u8g2_font_fub17_tr, DIM);
@@ -169,6 +177,7 @@ void draw(const View &v) {
     case Screen::Setup:      drawSetup(g, v); break;
     case Screen::Brightness: drawBrightness(g, v); break;
     case Screen::Info:       drawInfo(g, v); break;
+    case Screen::Updating:   drawUpdating(g, v); break;
   }
   hw::show();
   s_last = v;
