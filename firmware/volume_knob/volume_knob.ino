@@ -133,21 +133,20 @@ void loop() {
   webui::loop();
   const uint32_t now = millis();
 
-  // ---- firmware upload: a plain "Updating" screen until it restarts; the panel's refresh
-  //      is restarted every 2 s so it can't drift off. Back to normal if it fails or stalls 20 s.
+  // ---- firmware upload: screen dark until it restarts (writing flash stalls PSRAM, where
+  //      the picture lives, so anything shown jumps about). Back on if it fails or stalls 20 s.
   static bool s_wasUpdating = false;
   static size_t s_upBytes = 0;
-  static uint32_t s_upMovedAt = 0, s_resyncAt = 0;
+  static uint32_t s_upMovedAt = 0;
   if (s_updating) {
     if (!s_wasUpdating) {
-      s_wasUpdating = true; s_upBytes = 0; s_upMovedAt = s_resyncAt = now;
+      s_wasUpdating = true; s_upBytes = 0; s_upMovedAt = now;
       ui::View u; memset(&u, 0, sizeof(u)); u.screen = ui::Screen::Updating;
-      ui::draw(u);
-      setBacklight(S.brightness);
+      ui::draw(u);                                     // behind a dark backlight
+      setBacklight(0);
     }
     if (ota::uploadedBytes() != s_upBytes) { s_upBytes = ota::uploadedBytes(); s_upMovedAt = now; }
     if (now - s_upMovedAt > 20000) s_updating = false;
-    if (now - s_resyncAt > 2000) { s_resyncAt = now; hw::resyncScreen(); }
     hw::takeTurns(); hw::takeGesture();                  // ignore input meanwhile
     delay(5);
     return;
