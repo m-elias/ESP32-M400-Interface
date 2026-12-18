@@ -21,14 +21,8 @@
 #define WEBUI_ADMIN_LABEL "Admin (sound desk)"
 #define WEBUI_ACCOUNT_FORGOT "Forgot your password? Ask the sound desk to reset it."
 
-// Home-screen icon and app manifest (web.cpp serves them; ICONVER0 becomes the icon version).
-#define WEBUI_HEAD_EXTRA \
-  "<meta name='apple-mobile-web-app-capable' content='yes'><meta name='mobile-web-app-capable' content='yes'>" \
-  "<meta name='apple-mobile-web-app-title' content='Monitor Mix'>" \
-  "<link rel='manifest' href='/manifest.json'><link rel='apple-touch-icon' href='/icon-180.png?v=ICONVER0'>" \
-  "<link rel='icon' type='image/png' sizes='32x32' href='/tab-32.png'>" \
-  "<link rel='icon' type='image/png' sizes='48x48' href='/tab-48.png'>" \
-  "<link rel='icon' type='image/png' sizes='192x192' href='/icon-192.png?v=ICONVER0'>"
+// Home-screen icon: the soundboard's own (web.cpp appIcons()); the name under it.
+#define WEBUI_SHORT_NAME "Monitor Mix"
 
 // Backup & restore: the soundboard's part (web.cpp appBackup writes it).
 #define WEBUI_BACKUP_WHAT "One file with the mixer link, channel list, aux mute schedule, appearance and the musicians " \

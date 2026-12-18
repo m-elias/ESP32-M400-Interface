@@ -31,6 +31,7 @@
 #include "soundboard.h"
 #include "web.h"
 #include "src/webui/auth.h"
+#include "src/webui/ota.h"
 #include "steps.h"
 
 using settings::S;
@@ -45,6 +46,10 @@ static uint32_t s_lastDetentAt = 0;
 static uint32_t s_badSince = 0;      // mixer or connection not right since (0 = fine)
 static uint32_t s_wakeUntil = 0;     // screen lit by a touch while "off"
 static uint8_t s_shownBri = 255;
+
+// A firmware upload is running (set from the web server's task; the loop shows it).
+static volatile bool s_updating = false;
+namespace webui { void appUpdating(bool on) { s_updating = on; } }
 
 static void setBacklight(uint8_t pct) {
   if (pct != s_shownBri) { hw::backlight(pct); s_shownBri = pct; }
@@ -127,6 +132,27 @@ void loop() {
   hw::loop();
   webui::loop();
   const uint32_t now = millis();
+
+  // ---- firmware upload: a plain "Updating" screen until it restarts; the panel's refresh
+  //      is restarted every 2 s so it can't drift off. Back to normal if it fails or stalls 20 s.
+  static bool s_wasUpdating = false;
+  static size_t s_upBytes = 0;
+  static uint32_t s_upMovedAt = 0, s_resyncAt = 0;
+  if (s_updating) {
+    if (!s_wasUpdating) {
+      s_wasUpdating = true; s_upBytes = 0; s_upMovedAt = s_resyncAt = now;
+      ui::View u; memset(&u, 0, sizeof(u)); u.screen = ui::Screen::Updating;
+      ui::draw(u);
+      setBacklight(S.brightness);
+    }
+    if (ota::uploadedBytes() != s_upBytes) { s_upBytes = ota::uploadedBytes(); s_upMovedAt = now; }
+    if (now - s_upMovedAt > 20000) s_updating = false;
+    if (now - s_resyncAt > 2000) { s_resyncAt = now; hw::resyncScreen(); }
+    hw::takeTurns(); hw::takeGesture();                  // ignore input meanwhile
+    delay(5);
+    return;
+  }
+  if (s_wasUpdating) { s_wasUpdating = false; hw::resyncScreen(); }
   const soundboard::Status st = soundboard::status();
   const bool ready = st.conn == soundboard::Conn::Up && st.mixerOk;
   const bool configured = net::savedSsid().length() > 0;

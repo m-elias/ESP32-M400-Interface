@@ -65,7 +65,7 @@ refresh();setInterval(refresh,2000);
 static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawliteral(
 <body><div class="container">
   <div id="msg" class="status"></div>
-  <div class="card-cols">
+  <div class="cards">
   <div class="card">
     )rawliteral" H2 R"rawliteral(Soundboard</h2>
     <div class="form-group"><label for="host">Address</label>
@@ -91,18 +91,14 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
       <span>Reverse the knob's direction</span><input type="checkbox" id="rev" style="width:28px;height:28px;flex:none"></label>
     <button class="touch-button" onclick="saveKnob()">Save</button>
   </div>
-  </div>
-
-  <div class="card-cols">
   )rawliteral" WEBUI_CARD_ACCENT WEBUI_CARD_ADMIN_PASSWORD R"rawliteral(
-  <div class="col">)rawliteral" WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN R"rawliteral(</div>
+  )rawliteral" WEBUI_CARD_THIS_DEVICE WEBUI_CARD_SIGNED_IN R"rawliteral(
   )rawliteral" WEBUI_CARD_DEVICE(" and the soundboard link") R"rawliteral(
   </div>
   )rawliteral" WEBUI_RECOVERY_INFO R"rawliteral(
 </div>
 <script>
 const $=id=>document.getElementById(id);
-function msg(t,ok){const m=$('msg');m.textContent=t;m.className='status '+(ok?'success':'error');m.style.display='block';window.scrollTo(0,0);}
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
 for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
 function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}

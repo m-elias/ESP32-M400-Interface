@@ -5,6 +5,7 @@
 //   touch controller at 0x15 on the same I2C bus (reset P0, interrupt P2).
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hw.h"
+#include <esp_lcd_panel_rgb.h>
 #include <Wire.h>
 #include <PCF8574.h>
 
@@ -109,6 +110,19 @@ bool touching() { return s_touch; }
 // ---- screen ----
 void backlight(uint8_t percent) {
   ledcWrite(BACKLIGHT_PIN, (uint32_t)min<uint8_t>(percent, 100) * 255 / 100);
+}
+
+// Writing flash (a firmware upload) stalls PSRAM, where the screen picture lives; the
+// panel then loses its place and the picture scrambles or drifts. Restarting the
+// panel's refresh puts it back. Arduino_GFX keeps the panel handle private; this reads it
+// through the standard explicit-instantiation access rule.
+struct PanelTag { using type = esp_lcd_panel_handle_t Arduino_ESP32RGBPanel::*; friend type grab(PanelTag); };
+template <typename Tag, typename Tag::type M> struct Grab { friend typename Tag::type grab(Tag) { return M; } };
+template struct Grab<PanelTag, &Arduino_ESP32RGBPanel::_panel_handle>;
+
+void resyncScreen() {
+  if (esp_lcd_panel_handle_t h = rgb->*grab(PanelTag{})) esp_lcd_rgb_panel_restart(h);
+  canvas->flush();
 }
 
 Arduino_GFX *gfx() { return canvas; }

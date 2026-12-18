@@ -12,6 +12,7 @@
 // ---- the shared web UI (src/webui, esp-webui-core): see its webui_config.h ----
 #define WEBUI_TABS "[['/','Status','Status'],['/settings','Settings','Settings'],['/network','Network','Net'],['/update','Update','Update']]"
 #define WEBUI_APP_NAMESPACES "knob"
+#define WEBUI_HOMESCREEN 0           // only the admin opens these pages: no home-screen icon
 #define WEBUI_RECOVERY_TEXT "Forgot the admin password? Hold the knob's push while it starts (power it off and on) " \
   "and keep holding for 10 seconds: the password is cleared (network and settings stay)."
 #define WEBUI_BACKUP_WHAT "One file with the soundboard link, the knob's settings and the appearance."
