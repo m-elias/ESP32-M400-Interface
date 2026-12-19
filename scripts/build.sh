@@ -43,4 +43,6 @@ arduino-cli compile \
 
 cp "$TMP/$NAME.ino.bin"        "$ROOT/build/$NAME-$BOARD-$VERSION-ota.bin"
 cp "$TMP/$NAME.ino.merged.bin" "$ROOT/build/$NAME-$BOARD-$VERSION-usb.bin"
+# Keep the symbols of every build: a crash report's addresses can only be read with them.
+mkdir -p "$ROOT/build/elf" && cp "$TMP/$NAME.ino.elf" "$ROOT/build/elf/$NAME-$BOARD-$VERSION.elf"
 echo "Built: build/$NAME-$BOARD-$VERSION-ota.bin (+ -usb.bin)"
