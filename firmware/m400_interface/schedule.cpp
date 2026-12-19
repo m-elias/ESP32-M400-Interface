@@ -42,6 +42,9 @@ static void muteAll(uint16_t mask, bool muted, const char *why) {
 }
 
 static bool clockSet(struct tm &t) {
+  // Our zone, every time: anything else that starts the clock (configTime) resets it to UTC.
+  const char *cur = getenv("TZ");
+  if (!cur || s_tz != cur) { setenv("TZ", s_tz.c_str(), 1); tzset(); }
   time_t now = time(nullptr);
   if (now < 1700000000) return false;                // not set from the internet yet
   localtime_r(&now, &t);
@@ -102,7 +105,7 @@ String json() {
   }
   struct tm t;
   if (clockSet(t)) {
-    char b[40]; strftime(b, sizeof(b), "%a %Y-%m-%d %H:%M", &t);
+    char b[48]; strftime(b, sizeof(b), "%a %Y-%m-%d %H:%M (UTC%z)", &t);
     j += "],\"clock\":\"" + String(b) + "\"}";
   } else {
     j += "],\"clock\":null}";
@@ -139,6 +142,7 @@ String setTimes(const String &list) {
   memcpy(s_times, t, sizeof(s_times));
   prefs.putBytes("times", s_times, sizeof(s_times));
   for (int &k : s_firedKey) k = -1;
+  s_lastMinute = -1;            // check this minute again: a time saved for right now still fires
   return "";
 }
 
