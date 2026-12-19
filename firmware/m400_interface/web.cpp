@@ -170,8 +170,9 @@ static void wsLoop() {
   const uint32_t freeNow = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
   if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
-    char b[96]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, %u live pages",
-                         (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024), (unsigned)ws.count());
+    char b[112]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages",
+                         (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024),
+                         (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)ws.count());
     mixer::note(b);
   }
   if (!ws.count()) return;
