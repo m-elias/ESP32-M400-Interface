@@ -489,6 +489,9 @@ void appSignedOut(int user) {
   if (user < 0) web::s_dropAll = true; else web::dropUser(user);
 }
 
+// The core's notes (e.g. which request a sudden memory drop came with) go in Diagnostics.
+void appNote(const String &line) { mixer::note(line.c_str()); }
+
 }  // namespace webui
 
 namespace web {
