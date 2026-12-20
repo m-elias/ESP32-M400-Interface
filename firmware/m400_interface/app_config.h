@@ -24,6 +24,9 @@
 // Home-screen icon: the soundboard's own (web.cpp appIcons()); the name under it.
 #define WEBUI_SHORT_NAME "Monitor Mix"
 
+// Device log card: off, the Diagnostics log already has every line (appNote).
+#define WEBUI_LOG_LINES 0
+
 // Backup & restore: the soundboard's part (web.cpp appBackup writes it).
 #define WEBUI_BACKUP_WHAT "One file with the mixer link, channel list, aux mute schedule, appearance and the musicians " \
   "(their mixes and saved mixes). Without the passwords ticked, restored musicians' passwords go back to their names."
