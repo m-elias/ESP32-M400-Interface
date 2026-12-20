@@ -14,8 +14,8 @@
 
 // ---- the shared web UI (src/webui, esp-webui-core): see its webui_config.h ----
 
-#define WEBUI_TABS "[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings']," \
-                   "['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']]"
+#define WEBUI_TABS "[['/','Mix','Mix'],['/settings','Settings','Settings'],['/users','Users','Users']," \
+                   "['/network','Network','Net'],['/update','Update','Update'],['/diag','Diagnostics','Diag']]"
 #define WEBUI_EXTRA_TITLES "'/card':'Sign-in card'"
 #define WEBUI_APP_NAMESPACES "sys", "mixer", "users", "sched"
 #define WEBUI_ADMIN_LABEL "Admin (sound desk)"
