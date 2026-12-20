@@ -22,6 +22,7 @@ static char     s_in[IN][7], s_aux[AX][7];
 static int16_t  s_send[SCENES][IN][AX], s_master[SCENES][AX];
 static bool     s_mute[AX];
 static int      s_scene = 0;
+static bool     s_recalled = false;   // like the M-400: no scene recalled since (pretend) power-up
 static uint32_t s_rand = 1;
 
 // Frames from the device being assembled
@@ -74,6 +75,7 @@ void begin(uint32_t seed) {
 }
 
 void reset() {
+  s_recalled = false;                      // switching to the simulator = a fresh power-up
   s_rxLen = 0; s_inFrame = false; s_quote = false;
   s_outHead = s_outCount = 0; s_readyHead = s_readyCount = 0;
 }
@@ -128,11 +130,12 @@ static void handle(const char *frame) {
 
   const int sc = s_scene;
   if (cmd == "VRQ") { reply("VRS:1.700,1.700,1.700"); return; }
+  if (cmd == "SCQ" && !s_recalled) { err(5); return; }   // "no scene recalled yet"
   if (cmd == "SCQ") { reply("SCS:" + String(s_scene < 10 ? "00" : "0") + String(s_scene) + ",\"" + SCENE_NAMES[s_scene] + "\""); return; }
   if (cmd == "SCC") {
     int n = params[0].toInt();
     if (np != 1 || n < 0 || n >= SCENES) { err(5); return; }
-    s_scene = n; ack(); return;
+    s_scene = n; s_recalled = true; ack(); return;
   }
   if (cmd == "CNQ") {
     if (np != 1) { err(0); return; }

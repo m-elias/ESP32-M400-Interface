@@ -38,6 +38,8 @@ void begin() {
   moveOldKeys();
   p.begin("knob", true);
   S.host       = p.getString("host", KNOB_DEFAULT_HOST);
+  if (S.host.startsWith("http://")) S.host.remove(0, 7); else if (S.host.startsWith("https://")) S.host.remove(0, 8);
+  if (S.host.indexOf('/') >= 0) S.host = S.host.substring(0, S.host.indexOf('/'));
   S.user       = p.getString("user", KNOB_DEFAULT_USER);
   S.userPw     = p.getString("upw", "");
   S.aux        = constrain(p.getUChar("aux", KNOB_DEFAULT_AUX), 1, 16);

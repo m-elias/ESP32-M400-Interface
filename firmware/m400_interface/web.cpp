@@ -128,9 +128,10 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
   }
   if (k == 'w') {
     const int aux = constrain(atoi(v), 0, mixer::AUXES);
+    const bool sends = !strstr(v, ",m");                 // "w:13,m": master and mute only (the dial)
     { std::lock_guard<std::mutex> lk(s_clMtx);
       if (Client *cl = clientFor(c->id(), false)) { cl->aux = aux; cl->auxVer = 0; } }
-    mixer::watch(c->id(), aux);
+    mixer::watch(c->id(), aux, sends);
   } else if (k == 's') {
     int in = 0, aux = 0; char lv[12] = "";
     if (sscanf(v, "%d,%d,%11s", &in, &aux, lv) == 3) {
@@ -200,6 +201,8 @@ static void wsLoop() {
   // 2. decide what each page gets (s_clMtx only)
   struct Out { uint32_t id; bool close; String msg; };
   std::vector<Out> out;
+  String linkFull, linkShort, namesMsg;                       // built once per pass, when needed
+  String auxMsg[mixer::AUXES + 1];
   std::vector<String> notes;
   {
     std::lock_guard<std::mutex> lk(s_clMtx);
@@ -230,12 +233,26 @@ static void wsLoop() {
       }
       cl.backedUpSince = 0;
       if (memoryShort) continue;                               // catch up when memory is back
-      if (cl.namesVer != nv) { cl.namesVer = nv; out.push_back({id, false, "{\"t\":\"names\"," + mixer::namesJson().substring(1)}); }
+      if (cl.namesVer != nv) {
+        cl.namesVer = nv;
+        if (namesMsg.isEmpty()) namesMsg = "{\"t\":\"names\"," + mixer::namesJson().substring(1);
+        out.push_back({id, false, namesMsg});
+      }
       if (cl.aux) {
         const uint32_t av = mixer::auxVersion(cl.aux);
-        if (av != cl.auxVer) { cl.auxVer = av; out.push_back({id, false, "{\"t\":\"aux\"," + mixer::auxJson(cl.aux).substring(1)}); }
+        if (av != cl.auxVer) {           // built once per pass per aux, shared by every page on it
+          cl.auxVer = av;
+          String &a = auxMsg[cl.aux];
+          if (a.isEmpty()) a = "{\"t\":\"aux\"," + mixer::auxJson(cl.aux).substring(1);
+          out.push_back({id, false, a});
+        }
       }
-      if (now - cl.linkAt >= 1000) { cl.linkAt = now; out.push_back({id, false, "{\"t\":\"link\"," + mixer::statusJson().substring(1)}); }
+      if (now - cl.linkAt >= 1000) {   // link status: the full one only for admin pages (Diagnostics needs it)
+        cl.linkAt = now;
+        String &l = cl.user < 0 ? linkFull : linkShort;
+        if (l.isEmpty()) l = "{\"t\":\"link\"," + (cl.user < 0 ? mixer::statusJson() : mixer::stateJson()).substring(1);
+        out.push_back({id, false, l});
+      }
       if (cl.log && mixer::logSeq() != cl.logSeq) {
         uint32_t last = 0;
         String e = mixer::logJson(cl.logSeq, cl.polls, last);

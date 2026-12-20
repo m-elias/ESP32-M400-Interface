@@ -8,6 +8,7 @@
 namespace schedule {
 
 // The M-400 counts as just powered up when it starts answering after not answering
+// (and reports no scene recalled; see loop())
 // for this long (counted from the soundboard's own start too). A soundboard restart
 // while the M-400 is already on gets an answer within a second or two, so it doesn't
 // mute anything; both powering up together does.
@@ -22,6 +23,8 @@ static String   s_tz;
 static bool     s_wasAnswering = false;
 static uint32_t s_quietSince = 0;                    // not answering since (millis)
 static uint32_t s_muteAt = 0;                        // power-up mute due (0 = none)
+static uint32_t s_muteDeadline = 0;                  // ... decide by then even if the scene isn't read
+static constexpr uint32_t SCENE_WAIT_MS = 30000;
 static int      s_firedKey[MAX_TIMES];               // day number an entry last fired on
 static int      s_lastMinute = -1;
 
@@ -72,9 +75,22 @@ void loop() {
     s_muteAt = 0;
   } else if (!s_wasAnswering && now - s_quietSince >= OFF_FOR_MS && s_powerUp) {
     s_muteAt = (now + MUTE_DELAY_MS) | 1;
+    s_muteDeadline = now + SCENE_WAIT_MS;
   }
   s_wasAnswering = ans;
-  if (s_muteAt && (int32_t)(now - s_muteAt) >= 0) { s_muteAt = 0; muteAll(s_powerUp, true, "M-400 powered up"); }
+  // Answering again after a silence is only a power-up if the M-400 also has no scene
+  // recalled yet (a power-up clears it; a bumped cable or a long busy spell doesn't),
+  // so the in-ear mixes aren't muted in the middle of a service.
+  if (s_muteAt && (int32_t)(now - s_muteAt) >= 0) {
+    const int sc = mixer::scene();
+    if (sc == -1) { s_muteAt = 0; muteAll(s_powerUp, true, "M-400 powered up"); }
+    else if (sc >= 0) {
+      s_muteAt = 0;
+      mixer::note("schedule: the M-400 answered again but has a scene recalled, so it didn't power up: nothing muted");
+    } else if ((int32_t)(now - s_muteDeadline) >= 0) {        // scene still not read: mute to be safe
+      s_muteAt = 0; muteAll(s_powerUp, true, "M-400 answered again (scene not read)");
+    }
+  }
 
   // ---- unmute times (checked once a minute) ----
   struct tm t;
@@ -139,9 +155,18 @@ String setTimes(const String &list) {
     if (auxes < 1 || auxes > 0xFFFF) return "Each unmute time needs at least one aux.";
     t[n++] = { (uint8_t)days, (uint16_t)minute, (uint16_t)auxes };
   }
+  // A time that is unchanged keeps "already fired today" (it may have moved in the list),
+  // so saving never fires it twice; a new or changed time can still fire this minute.
+  int fired[MAX_TIMES];
+  for (int i = 0; i < MAX_TIMES; i++) {
+    fired[i] = -1;
+    for (int j = 0; j < MAX_TIMES; j++)
+      if (s_times[j].days && s_times[j].days == t[i].days && s_times[j].minute == t[i].minute &&
+          s_times[j].auxes == t[i].auxes) { fired[i] = s_firedKey[j]; break; }
+  }
   memcpy(s_times, t, sizeof(s_times));
+  memcpy(s_firedKey, fired, sizeof(s_firedKey));
   prefs.putBytes("times", s_times, sizeof(s_times));
-  for (int &k : s_firedKey) k = -1;
   s_lastMinute = -1;            // check this minute again: a time saved for right now still fires
   return "";
 }

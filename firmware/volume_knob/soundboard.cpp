@@ -364,7 +364,7 @@ static void session() {
     return;
   }
   s_lastIp = s_ip;
-  wsSend("w:" + String(S.aux));
+  wsSend("w:" + String(S.aux) + ",m");     // master and mute only: 2 polls, not 26
   { std::lock_guard<std::mutex> lk(mtx); s_st.upSince = millis(); s_st.level = LEVEL_UNKNOWN; s_st.muted = -1; }
   setConn(Conn::Up);
   s_lastMsg = millis();
