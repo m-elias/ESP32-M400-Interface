@@ -172,12 +172,12 @@ static void wsLoop() {
   s_dropAll = false; s_dropUsers = 0;
   // A memory line in the Diagnostics log every 10 minutes, and whenever the lowest drops 16 KB.
   static uint32_t lastMemNote = 0, lowestNoted = 0xFFFFFFFF;
-  const uint32_t freeNow = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
+  const uint32_t freeNow = webui::memFree(), lowest = webui::memLowest();
   if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
     char b[112]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages",
                          (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024),
-                         (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)ws.count());
+                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count());
     mixer::note(b);
   }
   if (!ws.count()) return;
