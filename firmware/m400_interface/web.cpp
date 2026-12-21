@@ -301,7 +301,22 @@ static void addMixerRoutes() {
     r->send(200, "text/plain", "ok");
   });
   webui::server().on("/api/mixer/log.txt", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", mixer::logText());
+    // written a line at a time (no copy of the whole log in memory)
+    auto seq = std::make_shared<uint32_t>(0);
+    auto pend = std::make_shared<String>();
+    AsyncWebServerResponse *res = r->beginChunkedResponse("text/plain", [seq, pend](uint8_t *buf, size_t max, size_t) -> size_t {
+      size_t n = 0;
+      char line[128];
+      while (true) {
+        if (pend->length()) {
+          const size_t k = std::min(max - n, (size_t)pend->length());
+          memcpy(buf + n, pend->c_str(), k); n += k; pend->remove(0, k);
+          if (pend->length()) return n;                 // buffer full
+        }
+        if (n >= max || !mixer::logLine(*seq, line, sizeof line)) return n;
+        *pend = line;
+      }
+    });
     res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-mixer-log.txt\"");
     res->addHeader("Cache-Control", "no-store");
     r->send(res);

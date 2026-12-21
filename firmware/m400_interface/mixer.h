@@ -83,7 +83,8 @@ String auxJson(int aux);                 // {"a":n,"m":lvl,"mu":-1|0|1,"s":[lvl 
 // Traffic log entries after `since` (sequence number), oldest first.
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut);
 uint32_t logSeq();
-String logText();                        // whole log, for download
+bool logLine(uint32_t &seq, char *out, size_t cap);   // next log line after seq (download)
+String logText();                         // whole log as one text (tests)
 
 // "-6.5", "10.0", "INF" (as the M-400 writes it) and back.
 String  levelText(int16_t level);

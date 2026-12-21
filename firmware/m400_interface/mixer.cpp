@@ -820,13 +820,17 @@ uint32_t logSeq() { std::lock_guard<std::mutex> lk(mtx); return s_logSeq; }
 
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut) {
   std::lock_guard<std::mutex> lk(mtx);
-  lastOut = s_logSeq;
+  lastOut = since;
   uint32_t from = since + 1;
   if (s_logSeq >= LOG_N && from < s_logSeq - LOG_N + 1) from = s_logSeq - LOG_N + 1;
+  // At most 30 lines a message (a page that just opened gets the rest over the next
+  // passes), so catching up never needs one big block of memory.
   String j = "[";
+  j.reserve(30 * 90);
   bool first = true;
   int n = 0;
-  for (uint32_t q = from; q <= s_logSeq && n < 120; q++) {
+  for (uint32_t q = from; q <= s_logSeq && n < 30; q++) {
+    lastOut = q;                              // read up to here (sent, polls left out, or cleared)
     const LogE &e = s_log[(q - 1) % LOG_N];
     if (e.seq != q) continue;                 // cleared
     if (e.poll && !withPolls) continue;
@@ -838,20 +842,30 @@ String logJson(uint32_t since, bool withPolls, uint32_t &lastOut) {
   return j + "]";
 }
 
-String logText() {
-  std::lock_guard<std::mutex> lk(mtx);
-  String o; o.reserve(LOG_N * 40);
+// One log line as text (for the download), the entry after "seq"; false when none left.
+// Written a line at a time into the response, so the whole log is never in memory twice.
+bool logLine(uint32_t &seq, char *out, size_t cap) {
   static const char *const DIR[] = { "->", "<-", "--", "!!" };
-  const uint32_t from = s_logSeq > LOG_N ? s_logSeq - LOG_N + 1 : 1;
-  for (uint32_t q = from; q <= s_logSeq; q++) {
+  std::lock_guard<std::mutex> lk(mtx);
+  uint32_t q = seq + 1;
+  if (s_logSeq >= LOG_N && q < s_logSeq - LOG_N + 1) q = s_logSeq - LOG_N + 1;
+  for (; q <= s_logSeq; q++) {
     const LogE &e = s_log[(q - 1) % LOG_N];
     if (e.seq != q) continue;
-    char b[110];
-    snprintf(b, sizeof(b), "%9.3f %s %s", e.ms / 1000.0, DIR[e.dir & 3], e.text);
-    o += b;
-    if (e.dir == 1 && e.rtt) o += "  (" + String(e.rtt) + " ms)";
-    o += "\n";
+    int n = snprintf(out, cap, "%9.3f %s %s", e.ms / 1000.0, DIR[e.dir & 3], e.text);
+    if (e.dir == 1 && e.rtt && n > 0 && (size_t)n < cap) n += snprintf(out + n, cap - n, "  (%u ms)", e.rtt);
+    if (n > 0 && (size_t)n + 1 < cap) { out[n] = '\n'; out[n + 1] = 0; }
+    seq = q;
+    return true;
   }
+  seq = s_logSeq;
+  return false;
+}
+
+// The whole log as one text (tests); the web download goes a line at a time instead.
+String logText() {
+  String o; char line[128]; uint32_t seq = 0;
+  while (logLine(seq, line, sizeof line)) o += line;
   return o;
 }
 
