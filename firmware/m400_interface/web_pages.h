@@ -677,7 +677,7 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
       <label class="chk"><input type="checkbox" id="lgLive" checked onchange="logMode()"> Live</label>
       <label class="chk"><input type="checkbox" id="lgPolls" onchange="logMode()"> Show polls</label>
       <span style="flex:1"></span>
-      <button class="mini" onclick="$('log').innerHTML=''">Clear view</button>
+      <button class="mini" onclick="clearLog()">Clear log</button>
       <a class="mini" href="/api/mixer/log.txt">Download</a>
     </div>
     <div id="log" class="log mono"></div>
@@ -725,6 +725,11 @@ function onLog(m){
   box.appendChild(frag);
   while(box.childNodes.length>400) box.removeChild(box.firstChild);
   if(atEnd) box.scrollTop=box.scrollHeight;
+}
+// Clears the log on the device too, so it stays cleared after a reload (and for other admin pages).
+async function clearLog(){
+  $('log').innerHTML='';
+  try{ await fetch('/api/mixer/clear',{method:'POST',body:new URLSearchParams({what:'log'})}); }catch(e){}
 }
 function logMode(){ live.send('l:'+($('lgLive').checked?1:0)+','+($('lgPolls').checked?1:0)); }
 
