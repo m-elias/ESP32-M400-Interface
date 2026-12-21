@@ -74,7 +74,7 @@ void loop() {
     lastBeat = millis();
     Serial.printf("[%7.1fs] status: %s, %s, heap %lu KB\r\n", millis() / 1000.0,
                   net::modeName(), net::ip().toString().c_str(),
-                  (unsigned long)(ESP.getFreeHeap() / 1024));
+                  (unsigned long)(webui::memFree() / 1024));
   }
   delay(1);
 }

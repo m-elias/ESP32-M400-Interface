@@ -3,6 +3,7 @@
 // pages) come from esp-webui-core in src/webui.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.h"
+#include <vector>
 #include "board.h"
 #include "web_pages.h"
 #include "app_config.h"
@@ -85,15 +86,18 @@ static Client *clientFor(uint32_t id, bool create) {   // s_clMtx held
 static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type, void *arg, uint8_t *data, size_t len) {
   if (type == WS_EVT_CONNECT) {
     const auth::Who who = auth::whoIs((AsyncWebServerRequest *)arg);
-    std::lock_guard<std::mutex> lk(s_clMtx);
-    Client *cl = clientFor(c->id(), true);
-    if (!cl || who.role == auth::Role::None) {          // too many pages open / signed out
-      if (!cl) c->text("{\"t\":\"full\"}");
-      c->close(); return;
-    }
-    cl->user = who.role == auth::Role::User ? who.user : -1;
-    cl->gen = who.gen;
-    cl->usersVer = users::version();
+    bool full = false, refuse = false;
+    { std::lock_guard<std::mutex> lk(s_clMtx);
+      Client *cl = clientFor(c->id(), true);
+      if (!cl) full = refuse = true;                     // too many pages open
+      else if (who.role == auth::Role::None) { cl->id = 0; refuse = true; }   // signed out
+      else {
+        cl->user = who.role == auth::Role::User ? who.user : -1;
+        cl->gen = who.gen;
+        cl->usersVer = users::version();
+      } }
+    if (full) c->text("{\"t\":\"full\"}");
+    if (refuse) c->close();
     return;
   }
   if (type == WS_EVT_DISCONNECT) {
@@ -124,9 +128,10 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
   }
   if (k == 'w') {
     const int aux = constrain(atoi(v), 0, mixer::AUXES);
+    const bool sends = !strstr(v, ",m");                 // "w:13,m": master and mute only (the dial)
     { std::lock_guard<std::mutex> lk(s_clMtx);
       if (Client *cl = clientFor(c->id(), false)) { cl->aux = aux; cl->auxVer = 0; } }
-    mixer::watch(c->id(), aux);
+    mixer::watch(c->id(), aux, sends);
   } else if (k == 's') {
     int in = 0, aux = 0; char lv[12] = "";
     if (sscanf(v, "%d,%d,%11s", &in, &aux, lv) == 3) {
@@ -167,55 +172,101 @@ static void wsLoop() {
   s_dropAll = false; s_dropUsers = 0;
   // A memory line in the Diagnostics log every 10 minutes, and whenever the lowest drops 16 KB.
   static uint32_t lastMemNote = 0, lowestNoted = 0xFFFFFFFF;
-  const uint32_t freeNow = ESP.getFreeHeap(), lowest = ESP.getMinFreeHeap();
+  const uint32_t freeNow = webui::memFree(), lowest = webui::memLowest();
   if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
-    char b[96]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, %u live pages",
-                         (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024), (unsigned)ws.count());
+    char b[112]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages",
+                         (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024),
+                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count());
     mixer::note(b);
   }
   if (!ws.count()) return;
   const bool memoryShort = freeNow < LOW_MEMORY_BYTES;
   const uint32_t nv = mixer::namesVersion();
-  std::lock_guard<std::mutex> lk(s_clMtx);
-  bool polls = false;
-  for (auto &cl : s_cl) if (cl.id && cl.log && cl.polls) polls = true;
-  mixer::setLogPolls(polls);
-  for (auto &cl : s_cl) {
-    if (!cl.id) continue;
-    AsyncWebSocketClient *c = ws.client(cl.id);
-    if (!c) { mixer::unwatch(cl.id); cl.id = 0; continue; }
-    if (dropAll || (cl.user >= 0 && (dropUsers >> cl.user) & 1)) { mixer::unwatch(cl.id); c->close(); cl.id = 0; continue; }
-    if (cl.user >= 0 && cl.usersVer != users::version()) {   // their account changed
-      cl.usersVer = users::version();
-      if (!users::valid(cl.user, cl.gen)) { mixer::unwatch(cl.id); c->close(); cl.id = 0; continue; }
-      if (cl.aux && !users::allowed(cl.user, cl.aux)) { cl.aux = 0; mixer::watch(cl.id, 0); }
-      c->text("{\"t\":\"me\"}");
-    }
-    if (c->queueLen() >= PAGE_QUEUE_MAX || !c->canSend()) {  // not reading: catch up later
-      if (!cl.backedUpSince) cl.backedUpSince = now | 1;
-      else if (now - cl.backedUpSince > PAGE_STUCK_MS) {
-        char b[80]; snprintf(b, sizeof(b), "closed a live page that stopped reading (%s)", c->remoteIP().toString().c_str());
-        mixer::note(b);
-        mixer::unwatch(cl.id); c->close(); cl.id = 0;
+  // Lock order: the web server calls wsEvent() while holding its own client-list lock,
+  // and wsEvent() then takes s_clMtx. So here s_clMtx is never held while calling the
+  // web socket (ws.client, ->text, ->close take that same list lock): holding both in
+  // the other order hung the web server (task watchdog) on "sign out all devices".
+  // 1. which pages, and how their send queues are doing (web socket only)
+  struct Peek { uint32_t id; bool gone, backedUp; IPAddress ip; };
+  Peek pk[MAX_PAGES]; int n = 0;
+  { std::lock_guard<std::mutex> lk(s_clMtx);
+    for (auto &cl : s_cl) if (cl.id && n < MAX_PAGES) pk[n++].id = cl.id; }
+  for (int i = 0; i < n; i++) {
+    AsyncWebSocketClient *c = ws.client(pk[i].id);
+    pk[i].gone = !c;
+    pk[i].backedUp = c && (c->queueLen() >= PAGE_QUEUE_MAX || !c->canSend());
+    if (c) pk[i].ip = c->remoteIP();
+  }
+  // 2. decide what each page gets (s_clMtx only)
+  struct Out { uint32_t id; bool close; String msg; };
+  std::vector<Out> out;
+  String linkFull, linkShort, namesMsg;                       // built once per pass, when needed
+  String auxMsg[mixer::AUXES + 1];
+  std::vector<String> notes;
+  {
+    std::lock_guard<std::mutex> lk(s_clMtx);
+    bool polls = false;
+    for (auto &cl : s_cl) if (cl.id && cl.log && cl.polls) polls = true;
+    mixer::setLogPolls(polls);
+    for (int i = 0; i < n; i++) {
+      Client *clp = clientFor(pk[i].id, false);
+      if (!clp) continue;
+      Client &cl = *clp;
+      const uint32_t id = cl.id;
+      auto drop = [&]() { mixer::unwatch(id); out.push_back({id, true, String()}); cl.id = 0; };
+      if (pk[i].gone) { mixer::unwatch(id); cl.id = 0; continue; }
+      if (dropAll || (cl.user >= 0 && (dropUsers >> cl.user) & 1)) { drop(); continue; }
+      if (cl.user >= 0 && cl.usersVer != users::version()) {   // their account changed
+        cl.usersVer = users::version();
+        if (!users::valid(cl.user, cl.gen)) { drop(); continue; }
+        if (cl.aux && !users::allowed(cl.user, cl.aux)) { cl.aux = 0; mixer::watch(id, 0); }
+        out.push_back({id, false, "{\"t\":\"me\"}"});
       }
-      continue;
-    }
-    cl.backedUpSince = 0;
-    if (memoryShort) continue;                              // catch up when memory is back
-    if (cl.namesVer != nv) { cl.namesVer = nv; c->text("{\"t\":\"names\"," + mixer::namesJson().substring(1)); }
-    if (cl.aux) {
-      const uint32_t av = mixer::auxVersion(cl.aux);
-      if (av != cl.auxVer) { cl.auxVer = av; c->text("{\"t\":\"aux\"," + mixer::auxJson(cl.aux).substring(1)); }
-    }
-    if (now - cl.linkAt >= 1000) { cl.linkAt = now; c->text("{\"t\":\"link\"," + mixer::statusJson().substring(1)); }
-    if (cl.log && mixer::logSeq() != cl.logSeq) {
-      uint32_t last = 0;
-      String e = mixer::logJson(cl.logSeq, cl.polls, last);
-      cl.logSeq = last;
-      if (e.length() > 2) c->text("{\"t\":\"log\",\"e\":" + e + "}");
+      if (pk[i].backedUp) {                                    // not reading: catch up later
+        if (!cl.backedUpSince) cl.backedUpSince = now | 1;
+        else if (now - cl.backedUpSince > PAGE_STUCK_MS) {
+          notes.push_back("closed a live page that stopped reading (" + pk[i].ip.toString() + ")");
+          drop();
+        }
+        continue;
+      }
+      cl.backedUpSince = 0;
+      if (memoryShort) continue;                               // catch up when memory is back
+      if (cl.namesVer != nv) {
+        cl.namesVer = nv;
+        if (namesMsg.isEmpty()) namesMsg = "{\"t\":\"names\"," + mixer::namesJson().substring(1);
+        out.push_back({id, false, namesMsg});
+      }
+      if (cl.aux) {
+        const uint32_t av = mixer::auxVersion(cl.aux);
+        if (av != cl.auxVer) {           // built once per pass per aux, shared by every page on it
+          cl.auxVer = av;
+          String &a = auxMsg[cl.aux];
+          if (a.isEmpty()) a = "{\"t\":\"aux\"," + mixer::auxJson(cl.aux).substring(1);
+          out.push_back({id, false, a});
+        }
+      }
+      if (now - cl.linkAt >= 1000) {   // link status: the full one only for admin pages (Diagnostics needs it)
+        cl.linkAt = now;
+        String &l = cl.user < 0 ? linkFull : linkShort;
+        if (l.isEmpty()) l = "{\"t\":\"link\"," + (cl.user < 0 ? mixer::statusJson() : mixer::stateJson()).substring(1);
+        out.push_back({id, false, l});
+      }
+      if (cl.log && mixer::logSeq() != cl.logSeq) {
+        uint32_t last = 0;
+        String e = mixer::logJson(cl.logSeq, cl.polls, last);
+        cl.logSeq = last;
+        if (e.length() > 2) out.push_back({id, false, "{\"t\":\"log\",\"e\":" + e + "}"});
+      }
     }
   }
+  // 3. send and close by id (web socket only; a page that went meanwhile is skipped)
+  for (auto &o : out) {
+    if (o.close) ws.close(o.id);
+    else ws.text(o.id, o.msg);
+  }
+  for (auto &t : notes) mixer::note(t.c_str());
 }
 
 static void addMixerRoutes() {
@@ -250,7 +301,22 @@ static void addMixerRoutes() {
     r->send(200, "text/plain", "ok");
   });
   webui::server().on("/api/mixer/log.txt", HTTP_GET, [](AsyncWebServerRequest *r) {
-    AsyncWebServerResponse *res = r->beginResponse(200, "text/plain", mixer::logText());
+    // written a line at a time (no copy of the whole log in memory)
+    auto seq = std::make_shared<uint32_t>(0);
+    auto pend = std::make_shared<String>();
+    AsyncWebServerResponse *res = r->beginChunkedResponse("text/plain", [seq, pend](uint8_t *buf, size_t max, size_t) -> size_t {
+      size_t n = 0;
+      char line[128];
+      while (true) {
+        if (pend->length()) {
+          const size_t k = std::min(max - n, (size_t)pend->length());
+          memcpy(buf + n, pend->c_str(), k); n += k; pend->remove(0, k);
+          if (pend->length()) return n;                 // buffer full
+        }
+        if (n >= max || !mixer::logLine(*seq, line, sizeof line)) return n;
+        *pend = line;
+      }
+    });
     res->addHeader("Content-Disposition", "attachment; filename=\"" + net::hostname() + "-mixer-log.txt\"");
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
@@ -437,6 +503,9 @@ void appBackup(String &j, bool secrets) {
 void appSignedOut(int user) {
   if (user < 0) web::s_dropAll = true; else web::dropUser(user);
 }
+
+// The core's notes (e.g. which request a sudden memory drop came with) go in Diagnostics.
+void appNote(const String &line) { mixer::note(line.c_str()); }
 
 }  // namespace webui
 

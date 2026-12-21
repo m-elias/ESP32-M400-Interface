@@ -58,9 +58,10 @@ void setSend(int in, int aux, int16_t level);
 void setAuxMaster(int aux, int16_t level);
 void setAuxMute(int aux, bool muted);     // the aux master's mute (MUC)
 bool answering();                         // the M-400 (or the simulator) is answering now
+int scene();                              // scene recalled: -2 not read yet, -1 none since power-up
 void note(const char *text);              // a line in the Diagnostics log (and serial)
 // A page showing an aux: polled while at least one viewer has it open.
-void watch(int viewer, int aux);         // aux 0 = none
+void watch(int viewer, int aux, bool sends = true);   // aux 0 = none; sends false = master and mute only
 void unwatch(int viewer);
 void refreshNames();                     // read every name again
 
@@ -75,13 +76,15 @@ void   clearLog();
 void   setLogPolls(bool on);                // keep routine polls in the log (a page shows them)
 
 String statusJson();                     // link state, counters, timing
+String stateJson();                       // just sim and state (pages of musicians, the dial)
 String settingsJson();
 String namesJson();                      // {"in":[...],"aux":[...],"shown":[...]}
 String auxJson(int aux);                 // {"a":n,"m":lvl,"mu":-1|0|1,"s":[lvl per shown input]}
 // Traffic log entries after `since` (sequence number), oldest first.
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut);
 uint32_t logSeq();
-String logText();                        // whole log, for download
+bool logLine(uint32_t &seq, char *out, size_t cap);   // next log line after seq (download)
+String logText();                         // whole log as one text (tests)
 
 // "-6.5", "10.0", "INF" (as the M-400 writes it) and back.
 String  levelText(int16_t level);

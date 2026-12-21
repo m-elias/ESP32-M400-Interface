@@ -43,7 +43,7 @@ static int      s_scene = -2;                         // -2 not read, -1 none re
 static String   s_sceneName, s_mixerVersion;
 static uint64_t s_namesDue = 0;                       // bits 0-47 inputs, 48-63 auxes
 
-struct Viewer { uint32_t id; uint8_t aux; };
+struct Viewer { uint32_t id; uint8_t aux; bool sends; };   // sends false: master and mute only (the dial)
 static Viewer s_view[VIEWERS];
 
 enum Src : uint8_t { SrcPoll, SrcUser, SrcRaw, SrcPing, SrcNames, SrcKeep, SrcSweep, SrcScene };
@@ -333,16 +333,19 @@ static bool nextCommand(Cmd &c, uint32_t now) {
     s_lastSceneCheck = now; strcpy(c.body, "SCQ"); c.src = SrcScene; return true;
   }
   // Polls: the auxes someone has open, in turn
-  uint8_t auxes[AX]; int na = 0;
+  // (an aux only watched for its master and mute, like the dial's, skips the sends)
+  uint8_t auxes[AX]; bool sends[AX]; int na = 0;
   for (auto &v : s_view) {
     if (!v.id || !v.aux) continue;
-    bool dup = false;
-    for (int k = 0; k < na; k++) if (auxes[k] == v.aux) dup = true;
-    if (!dup) auxes[na++] = v.aux;
+    int k = 0;
+    while (k < na && auxes[k] != v.aux) k++;
+    if (k == na) { auxes[na] = v.aux; sends[na] = v.sends; na++; }
+    else if (v.sends) sends[k] = true;
   }
   if (na && now - s_lastPoll >= S.pollGapMs) {
     if (s_pollAuxIdx >= na) { s_pollAuxIdx = 0; s_pollItem = 0; }
     const int aux = auxes[s_pollAuxIdx];
+    if (!sends[s_pollAuxIdx] && s_pollItem < S.shownCount) s_pollItem = S.shownCount;
     if (s_pollItem < S.shownCount) snprintf(c.body, sizeof(c.body), "AXQ:I%d,AX%d", S.shown[s_pollItem], aux);
     else if (s_pollItem == S.shownCount) snprintf(c.body, sizeof(c.body), "FDQ:AX%d", aux);
     else snprintf(c.body, sizeof(c.body), "MUQ:AX%d", aux);
@@ -433,6 +436,8 @@ static void finish(bool ok) {                 // mtx held: command done
   if (ok) {
     s_st.rttLast = rtt; s_st.rttSum += rtt; s_st.rttN++;
     if (rtt > s_st.rttMax) s_st.rttMax = rtt;
+    if (s_st.timeoutsInRow >= NO_REPLY_AFTER)   // answering again: look at the scene straight away
+      s_lastSceneCheck = millis() - SCENE_CHECK_MS - 1;
     s_st.lastOkMs = millis(); s_st.timeoutsInRow = 0;
   } else s_st.failed++;
   if (s_cur.src == SrcPing) {
@@ -575,15 +580,22 @@ void loop() {
     s_st.timeouts++; s_st.timeoutsInRow++;
     char t[62]; snprintf(t, sizeof(t), "no reply to %s after %u ms", s_cur.body, S.timeoutMs);
     logAdd(3, false, S.timeoutMs, t);
-    if (s_st.timeoutsInRow == NO_REPLY_AFTER) logf("the mixer has stopped answering");
+    if (s_st.timeoutsInRow == NO_REPLY_AFTER) {
+      logf("the mixer has stopped answering");
+      s_scene = -2;                             // read it again when it answers (power-up check)
+    }
     s_quietUntil = now + AFTER_TIMEOUT_MS;
     // Retry once while the link looks alive; a change from a page up to six times
     const bool retry = s_cur.src == SrcUser ? s_cur.tries < 6 : s_cur.tries < 1 && s_st.timeoutsInRow < NO_REPLY_AFTER;
     if (retry) {
       s_cur.tries++; s_st.retries++;
-      qPush(s_cur.body, s_cur.src, true);
-      s_q[s_qHead].tries = s_cur.tries;
-      s_busy = false;
+      if (qPush(s_cur.body, s_cur.src, true)) {
+        s_q[s_qHead].tries = s_cur.tries;
+        s_busy = false;
+      } else {                                  // queue full: the retry can't be queued
+        logAdd(3, false, 0, "queue full: retry dropped");
+        finish(false);
+      }
     } else finish(false);
   }
 
@@ -641,19 +653,19 @@ void setAuxMute(int aux, bool muted) {
   if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
 }
 
-void watch(int viewer, int aux) {
+void watch(int viewer, int aux, bool sends) {
   if (aux < 0 || aux > AX) return;
   std::lock_guard<std::mutex> lk(mtx);
   Viewer *free = nullptr;
   for (auto &v : s_view) {
-    if (v.id == (uint32_t)viewer) { if (v.aux != aux) { v.aux = aux; s_pollItem = 0; } return; }
+    if (v.id == (uint32_t)viewer) { if (v.aux != aux || v.sends != sends) { v.aux = aux; v.sends = sends; s_pollItem = 0; } return; }
     if (!v.id && !free) free = &v;
   }
-  if (free) { free->id = viewer; free->aux = aux; s_pollItem = 0; }
+  if (free) { free->id = viewer; free->aux = aux; free->sends = sends; s_pollItem = 0; }
 }
 void unwatch(int viewer) {
   std::lock_guard<std::mutex> lk(mtx);
-  for (auto &v : s_view) if (v.id == (uint32_t)viewer) v = Viewer{0, 0};
+  for (auto &v : s_view) if (v.id == (uint32_t)viewer) v = Viewer{0, 0, false};
 }
 void refreshNames() { std::lock_guard<std::mutex> lk(mtx); s_namesDue = ~0ULL; }
 
@@ -711,6 +723,8 @@ bool answering() {
   return s_st.lastOkMs && s_st.timeoutsInRow < NO_REPLY_AFTER;
 }
 
+int scene() { std::lock_guard<std::mutex> lk(mtx); return s_scene; }
+
 void note(const char *text) {
   Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, text);
   std::lock_guard<std::mutex> lk(mtx);
@@ -764,6 +778,13 @@ String statusJson() {
   return j + "]}";
 }
 
+String stateJson() {                          // the short form for musicians' pages and the dial
+  std::lock_guard<std::mutex> lk(mtx);
+  const char *state = !s_st.tx ? "starting" : s_st.timeoutsInRow >= NO_REPLY_AFTER ? "noreply"
+                    : s_st.lastOkMs ? "ok" : "waiting";
+  return "{\"sim\":" + String(S.simulated ? "true" : "false") + ",\"state\":\"" + state + "\"}";
+}
+
 String settingsJson() {
   Settings s = settings();
   return "{\"sim\":" + String(s.simulated ? "true" : "false") + ",\"baud\":" + String(s.baud) +
@@ -799,13 +820,17 @@ uint32_t logSeq() { std::lock_guard<std::mutex> lk(mtx); return s_logSeq; }
 
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut) {
   std::lock_guard<std::mutex> lk(mtx);
-  lastOut = s_logSeq;
+  lastOut = since;
   uint32_t from = since + 1;
   if (s_logSeq >= LOG_N && from < s_logSeq - LOG_N + 1) from = s_logSeq - LOG_N + 1;
+  // At most 30 lines a message (a page that just opened gets the rest over the next
+  // passes), so catching up never needs one big block of memory.
   String j = "[";
+  j.reserve(30 * 90);
   bool first = true;
   int n = 0;
-  for (uint32_t q = from; q <= s_logSeq && n < 120; q++) {
+  for (uint32_t q = from; q <= s_logSeq && n < 30; q++) {
+    lastOut = q;                              // read up to here (sent, polls left out, or cleared)
     const LogE &e = s_log[(q - 1) % LOG_N];
     if (e.seq != q) continue;                 // cleared
     if (e.poll && !withPolls) continue;
@@ -817,20 +842,30 @@ String logJson(uint32_t since, bool withPolls, uint32_t &lastOut) {
   return j + "]";
 }
 
-String logText() {
-  std::lock_guard<std::mutex> lk(mtx);
-  String o; o.reserve(LOG_N * 40);
+// One log line as text (for the download), the entry after "seq"; false when none left.
+// Written a line at a time into the response, so the whole log is never in memory twice.
+bool logLine(uint32_t &seq, char *out, size_t cap) {
   static const char *const DIR[] = { "->", "<-", "--", "!!" };
-  const uint32_t from = s_logSeq > LOG_N ? s_logSeq - LOG_N + 1 : 1;
-  for (uint32_t q = from; q <= s_logSeq; q++) {
+  std::lock_guard<std::mutex> lk(mtx);
+  uint32_t q = seq + 1;
+  if (s_logSeq >= LOG_N && q < s_logSeq - LOG_N + 1) q = s_logSeq - LOG_N + 1;
+  for (; q <= s_logSeq; q++) {
     const LogE &e = s_log[(q - 1) % LOG_N];
     if (e.seq != q) continue;
-    char b[110];
-    snprintf(b, sizeof(b), "%9.3f %s %s", e.ms / 1000.0, DIR[e.dir & 3], e.text);
-    o += b;
-    if (e.dir == 1 && e.rtt) o += "  (" + String(e.rtt) + " ms)";
-    o += "\n";
+    int n = snprintf(out, cap, "%9.3f %s %s", e.ms / 1000.0, DIR[e.dir & 3], e.text);
+    if (e.dir == 1 && e.rtt && n > 0 && (size_t)n < cap) n += snprintf(out + n, cap - n, "  (%u ms)", e.rtt);
+    if (n > 0 && (size_t)n + 1 < cap) { out[n] = '\n'; out[n + 1] = 0; }
+    seq = q;
+    return true;
   }
+  seq = s_logSeq;
+  return false;
+}
+
+// The whole log as one text (tests); the web download goes a line at a time instead.
+String logText() {
+  String o; char line[128]; uint32_t seq = 0;
+  while (logLine(seq, line, sizeof line)) o += line;
   return o;
 }
 

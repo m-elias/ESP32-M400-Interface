@@ -14,8 +14,8 @@
 
 // ---- the shared web UI (src/webui, esp-webui-core): see its webui_config.h ----
 
-#define WEBUI_TABS "[['/','Mix','Mix'],['/diag','Diagnostics','Diag'],['/settings','Settings','Settings']," \
-                   "['/network','Network','Net'],['/update','Update','Update'],['/users','Users','Users']]"
+#define WEBUI_TABS "[['/','Mix','Mix'],['/settings','Settings','Settings'],['/users','Users','Users']," \
+                   "['/network','Network','Net'],['/update','Update','Update'],['/diag','Diagnostics','Diag']]"
 #define WEBUI_EXTRA_TITLES "'/card':'Sign-in card'"
 #define WEBUI_APP_NAMESPACES "sys", "mixer", "users", "sched"
 #define WEBUI_ADMIN_LABEL "Admin (sound desk)"
@@ -23,6 +23,9 @@
 
 // Home-screen icon: the soundboard's own (web.cpp appIcons()); the name under it.
 #define WEBUI_SHORT_NAME "Monitor Mix"
+
+// Device log card: off, the Diagnostics log already has every line (appNote).
+#define WEBUI_LOG_LINES 0
 
 // Backup & restore: the soundboard's part (web.cpp appBackup writes it).
 #define WEBUI_BACKUP_WHAT "One file with the mixer link, channel list, aux mute schedule, appearance and the musicians " \

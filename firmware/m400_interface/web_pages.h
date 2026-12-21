@@ -289,7 +289,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
     <div class="ftitlerow">
       <h2 style="color:#2c3e50;border-color:#ecf0f1" id="ftitle">Channels</h2>
       <div class="quicksave" id="quickSave" style="display:none">
-        <button class="touch-button" onclick="saveMix()">Save</button>
+        <button class="touch-button" data-dirty="off" onclick="saveMix()">Save</button>
         <button class="touch-button secondary" id="recallBtn2" onclick="recallMix()">Recall</button></div>
     </div>
     <div class="master-card master-in"><div id="master"></div></div>
@@ -303,7 +303,7 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
     <p class="hint" id="howTo" style="text-align:center"></p>
   </div>
   <div class="card" id="savedCard" style="display:none">
-    <div class="btn-row"><button class="touch-button" onclick="saveMix()">Save my mix</button>
+    <div class="btn-row"><button class="touch-button" data-dirty="off" onclick="saveMix()">Save my mix</button>
       <button class="touch-button secondary" id="recallBtn" onclick="recallMix()">Recall my mix</button></div>
     <p class="hint" id="savedInfo"></p>
   </div>
@@ -516,7 +516,7 @@ const char CARD_PAGE[] PROGMEM = PAGE_HEAD("Sign-in card - " APP_NAME) R"rawlite
     <div class="form-group"><label for="wpass">Wi-Fi password</label><input type="text" id="wpass" maxlength="63" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="draw()">
       <label class="row" style="gap:8px;margin-top:8px;cursor:pointer"><input type="checkbox" id="wshow" checked onchange="draw()" style="width:22px;height:22px;flex:none">Print the password under the code</label></div>
     <div class="btn-row"><button class="touch-button" onclick="print()">Print</button>
-      <button class="touch-button secondary" onclick="saveCard()">Save as picture</button></div>
+      <button class="touch-button secondary" data-dirty="off" onclick="saveCard()">Save as picture</button></div>
     <p class="hint">Save as picture makes a PNG of the card, for sending or for your photos. A long press on a code also saves it as a picture.</p>
   </div>
   <div class="qcard">
@@ -677,7 +677,7 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
       <label class="chk"><input type="checkbox" id="lgLive" checked onchange="logMode()"> Live</label>
       <label class="chk"><input type="checkbox" id="lgPolls" onchange="logMode()"> Show polls</label>
       <span style="flex:1"></span>
-      <button class="mini" onclick="$('log').innerHTML=''">Clear view</button>
+      <button class="mini" onclick="clearLog()">Clear log</button>
       <a class="mini" href="/api/mixer/log.txt">Download</a>
     </div>
     <div id="log" class="log mono"></div>
@@ -725,6 +725,11 @@ function onLog(m){
   box.appendChild(frag);
   while(box.childNodes.length>400) box.removeChild(box.firstChild);
   if(atEnd) box.scrollTop=box.scrollHeight;
+}
+// Clears the log on the device too, so it stays cleared after a reload (and for other admin pages).
+async function clearLog(){
+  $('log').innerHTML='';
+  try{ await fetch('/api/mixer/clear',{method:'POST',body:new URLSearchParams({what:'log'})}); }catch(e){}
 }
 function logMode(){ live.send('l:'+($('lgLive').checked?1:0)+','+($('lgPolls').checked?1:0)); }
 
@@ -816,12 +821,32 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
 <body><div class="container">
   <div id="msg" class="status"></div>
   <div class="cards">
+  <div class="card" id="link" style="scroll-margin-top:110px">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Mixer link</h2>
+    <div class="seg" id="modeSeg"><button data-v="0">Serial port (M-400)</button><button data-v="1">Simulated mixer</button></div>
+    <p class="hint" id="pins"></p>
+    <div class="form-group"><label for="baud">Speed (must match the M-400; it starts at 115200)</label>
+      <select id="baud"><option>4800</option><option>9600</option><option>14400</option><option>31250</option><option>38400</option><option>57600</option><option>115200</option></select></div>
+    <div class="form-group"><label for="timeout">Wait for a reply (ms)</label>
+      <input type="number" id="timeout" min="50" max="5000" step="50" inputmode="numeric">
+      <p class="hint">After this the command is sent once more, then given up. Default 300.</p></div>
+    <div class="form-group"><label for="gap">Pause between polls (ms)</label>
+      <input type="number" id="gap" min="0" max="2000" step="5" inputmode="numeric">
+      <p class="hint">Polls read the open mixes so the pages follow changes made at the console. Smaller = quicker to follow, busier link. Default 20.</p></div>
+    <button class="touch-button" onclick="saveLink()">Save link settings</button>
+  </div>
+  <div class="card">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Channels on the mix pages</h2>
+    <div class="form-group"><label for="shown">Input channels, in order (up to 24)</label>
+      <input type="text" id="shown" autocapitalize="none" autocorrect="off" placeholder="1-8,11-18">
+      <p class="hint">Ranges and single channels, e.g. <b>1-8,11-18</b> or <b>1,2,5-9</b>. Names come from the M-400.</p></div>
+    <button class="touch-button" onclick="saveShown()">Save channels</button>
+  </div>
   <div class="card" id="sched" style="scroll-margin-top:110px">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mute at M-400 power-up</h2>
     <p class="hint">These auxes are muted every time the M-400 powers up. Turning the soundboard off and on doesn't mute anything while the M-400 stays on.</p>
     <div class="auxgrid" id="puAux"></div>
     <button class="touch-button" id="puSave" data-dirty="own" style="display:block;margin:10px auto 0" onclick="savePu()" disabled>Save power-up mutes</button>
-    <div style="text-align:center;margin-top:6px"><span class="badge warn" id="puDirty" style="display:none">Not saved</span></div>
   </div>
   <div class="card">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Unmute times</h2>
@@ -848,27 +873,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <button class="touch-button secondary" style="display:block;margin:10px auto 0" onclick="addTime()">Add an unmute time</button>
   </div>
   <div id="times" style="display:contents"></div>
-  <div class="card" id="link" style="scroll-margin-top:110px">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Mixer link</h2>
-    <div class="seg" id="modeSeg"><button data-v="0">Serial port (M-400)</button><button data-v="1">Simulated mixer</button></div>
-    <p class="hint" id="pins"></p>
-    <div class="form-group"><label for="baud">Speed (must match the M-400; it starts at 115200)</label>
-      <select id="baud"><option>4800</option><option>9600</option><option>14400</option><option>31250</option><option>38400</option><option>57600</option><option>115200</option></select></div>
-    <div class="form-group"><label for="timeout">Wait for a reply (ms)</label>
-      <input type="number" id="timeout" min="50" max="5000" step="50" inputmode="numeric">
-      <p class="hint">After this the command is sent once more, then given up. Default 300.</p></div>
-    <div class="form-group"><label for="gap">Pause between polls (ms)</label>
-      <input type="number" id="gap" min="0" max="2000" step="5" inputmode="numeric">
-      <p class="hint">Polls read the open mixes so the pages follow changes made at the console. Smaller = quicker to follow, busier link. Default 20.</p></div>
-    <button class="touch-button" onclick="saveLink()">Save link settings</button>
-  </div>
-  <div class="card">
-    <h2 style="color:#2c3e50;border-color:#ecf0f1">Channels on the mix pages</h2>
-    <div class="form-group"><label for="shown">Input channels, in order (up to 24)</label>
-      <input type="text" id="shown" autocapitalize="none" autocorrect="off" placeholder="1-8,11-18">
-      <p class="hint">Ranges and single channels, e.g. <b>1-8,11-18</b> or <b>1,2,5-9</b>. Names come from the M-400.</p></div>
-    <button class="touch-button" onclick="saveShown()">Save channels</button>
-  </div>
+  )rawliteral" WEBUI_CARD_ACCENT R"rawliteral(
+  )rawliteral" WEBUI_CARD_ICON R"rawliteral(
   <div class="card" id="simCard">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Simulator</h2>
     <p class="hint">A pretend M-400 inside the device, for testing the pages without the mixer. Used when the link is set to Simulated.</p>
@@ -879,8 +885,6 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <p class="hint">Moves one channel's send by 3-12 dB, on a mix a page has open, so you can watch console changes arrive.</p></div>
     <button class="touch-button" onclick="saveSim()">Save simulator</button>
   </div>
-  )rawliteral" WEBUI_CARD_ACCENT R"rawliteral(
-  )rawliteral" WEBUI_CARD_ICON R"rawliteral(
   )rawliteral" WEBUI_CARD_DEVICE(" and the mixer settings") R"rawliteral(
   </div>
 </div>
@@ -898,7 +902,7 @@ function show(s){
 }
 async function load(){ try{ show(await (await fetch('/api/mixer/settings')).json()); }catch(e){} }
 // ---- aux mute schedule ----
-// Each part saves on its own; a "Not saved" badge and an enabled Save button show changes.
+// Each part saves on its own; its Save button lights up when it has changes to save.
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 let schAux=[], saved=[], rows=[], puSaved=0;
 const schEsc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
@@ -910,7 +914,7 @@ function schGrid(id,mask,on){
 const schMask=box=>[...box.querySelectorAll('input:checked')].reduce((m,i)=>m|(1<<+i.value),0);
 const same=(a,b)=>a&&b&&a.days==b.days&&a.minute==b.minute&&a.auxes==b.auxes;
 // power-up mutes
-function puCheck(){ const d=schMask($('puAux'))!=puSaved; $('puDirty').style.display=d?'':'none'; $('puSave').disabled=!d; }
+function puCheck(){ const d=schMask($('puAux'))!=puSaved; $('puSave').disabled=!d; }
 async function savePu(){
   const pu=schMask($('puAux'));
   const r=await post('/api/schedule',{pu});
@@ -926,9 +930,7 @@ function rowHtml(t,i){
     <div class="form-group" style="margin-top:10px"><label for="t${i}">Unmute at</label><input type="time" id="t${i}" value="${hh}:${mm}" style="width:100%;min-height:48px;font-size:18px" oninput="rowCheck(${i})"></div>
     ${schGrid('a'+i,t.auxes,'rowCheck('+i+')')}
     <div class="btn-row" style="margin-top:8px">
-      <div style="flex:1;min-width:150px;display:flex;flex-direction:column;align-items:stretch">
-        <button class="touch-button" id="s${i}" data-dirty="own" onclick="saveRow(${i})" disabled>Save</button>
-        <span class="badge warn" id="x${i}" style="display:none;align-self:center;margin-top:6px">Not saved</span></div>
+      <button class="touch-button" id="s${i}" data-dirty="own" style="flex:1;min-width:150px" onclick="saveRow(${i})" disabled>Save</button>
       <button class="touch-button danger" style="align-self:flex-start" onclick="delRow(${i})">Remove</button></div></div>`;
 }
 function readRow(i){
@@ -938,8 +940,7 @@ function readRow(i){
 }
 function rowCheck(i){
   const r=rows[i], d=r.saved<0||!same(readRow(i),saved[r.saved]);
-  $('x'+i).textContent=r.saved<0?'New, not saved':'Not saved';
-  $('x'+i).style.display=d?'':'none'; $('s'+i).disabled=!d;
+  $('s'+i).disabled=!d;
 }
 function drawTimes(drafts){
   $('times').innerHTML=rows.map((r,i)=>rowHtml(drafts[i],i)).join('');

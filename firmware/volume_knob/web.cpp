@@ -39,6 +39,9 @@ static void addKnobRoutes() {
     const String oldLink = S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux);
     if (r->hasParam("host", true)) {
       String host = webui::formArg(r, "host"); host.trim();
+      // just the name or address: "http://soundboard.local/" becomes "soundboard.local"
+      if (host.startsWith("http://")) host.remove(0, 7); else if (host.startsWith("https://")) host.remove(0, 8);
+      if (host.indexOf('/') >= 0) host = host.substring(0, host.indexOf('/'));
       String user = webui::formArg(r, "user"); user.trim();
       const String upw = webui::formArg(r, "upw");
       const int aux = webui::formArg(r, "aux").toInt();
