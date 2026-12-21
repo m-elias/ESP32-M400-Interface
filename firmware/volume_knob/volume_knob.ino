@@ -50,6 +50,7 @@ static uint8_t s_shownBri = 255;
 // A firmware upload is running (set from the web server's task; the loop shows it).
 static volatile bool s_updating = false;
 namespace webui { void appUpdating(bool on) { s_updating = on; } }
+namespace webui { void appBeforeRestart() { hw::stopScreen(); } }
 
 static void setBacklight(uint8_t pct) {
   if (pct != s_shownBri) { hw::backlight(pct); s_shownBri = pct; }
