@@ -199,6 +199,7 @@ int main() {
   run(5);
   Serial2.out.clear();
   // A stand-in mixer on the wire: answers each command after 3 ms
+  static std::string nameOnMixer = "TEST  ";
   auto answer = [](uint32_t ms) {
     for (uint32_t k = 0; k < ms; k++) {
       run(1);
@@ -207,7 +208,7 @@ int main() {
       std::string body = Serial2.out.substr(s + 1, e - s - 1);
       Serial2.out.erase(0, e + 1);
       run(3);
-      if (body.rfind("CNQ:", 0) == 0) Serial2.feed("\x02" "CNS:" + body.substr(4) + ",\"TEST  \";");
+      if (body.rfind("CNQ:", 0) == 0) Serial2.feed("\x02" "CNS:" + body.substr(4) + ",\"" + nameOnMixer + "\";");
       else if (body == "VRQ") Serial2.feed("\x02VRS:1.000,1.000,1.000;");
       else if (body == "SCQ") Serial2.feed("\x02" "ERR:5;");
       else if (body.size() > 2 && body[2] == 'Q') Serial2.feed("\x02" "ERR:5;");
@@ -235,6 +236,10 @@ int main() {
   run(3000);                            // never answered
   st = mixer::statusJson();
   CHECK(has(st, "\"state\":\"noreply\""), "no reply: %s", st.c_str());
+  // switched on again (e.g. the soundboard started while the M-400 was off): every name read again
+  nameOnMixer = "LATER ";
+  answer(5000);
+  CHECK(mixer::inputName(5) == "LATER" && mixer::auxName(13) == "LATER", "names read again when it answers: %s", mixer::inputName(5).c_str());
 
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

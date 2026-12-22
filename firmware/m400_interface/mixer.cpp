@@ -436,8 +436,10 @@ static void finish(bool ok) {                 // mtx held: command done
   if (ok) {
     s_st.rttLast = rtt; s_st.rttSum += rtt; s_st.rttN++;
     if (rtt > s_st.rttMax) s_st.rttMax = rtt;
-    if (s_st.timeoutsInRow >= NO_REPLY_AFTER)   // answering again: look at the scene straight away
-      s_lastSceneCheck = millis() - SCENE_CHECK_MS - 1;
+    if (s_st.timeoutsInRow >= NO_REPLY_AFTER) {  // answering again (e.g. just switched on): the scene
+      s_lastSceneCheck = millis() - SCENE_CHECK_MS - 1;   // straight away, and every name again
+      s_namesDue = ~0ULL;                                 // (those asked while it was off got no answer)
+    }
     s_st.lastOkMs = millis(); s_st.timeoutsInRow = 0;
   } else s_st.failed++;
   if (s_cur.src == SrcPing) {
