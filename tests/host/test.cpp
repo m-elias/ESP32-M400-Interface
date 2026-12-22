@@ -91,6 +91,14 @@ int main() {
   mixer::setChannelMute(6, false);
   run(2000);
   mixer::unwatch(8);
+  // a wall knob on the main mix: MAIN L and its mute only
+  mixer::watch(9, mixer::MAIN, false);
+  mixer::setAuxMute(mixer::MAIN, true);
+  run(3000);
+  CHECK(has(mixer::logText(), "MUC:MAL,1") && has(mixer::auxJson(mixer::MAIN), "\"mu\":1"), "main: MAIN L muted");
+  mixer::setAuxMute(mixer::MAIN, false);
+  run(3000);
+  mixer::unwatch(9);
 
   // ---- a fast fader drag: only the newest value matters, queue never overflows ----
   for (int k = 0; k < 300; k++) { mixer::setSend(2, 3, -400 + k); g_now++; if (k % 3 == 0) mixer::loop(); }

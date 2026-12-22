@@ -39,6 +39,6 @@ void restart();                  // settings changed: sign in again
 bool signedIn();                 // the account's sign-in worked (it may still be refused its mix)
 
 const char *connText(Conn c);
-String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it
+String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it; 17: "Main"
 
 }  // namespace soundboard

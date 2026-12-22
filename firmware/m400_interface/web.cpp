@@ -147,7 +147,7 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       mixer::setAuxMaster(aux, !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv));
   } else if (k == 'u') {                                 // "u:aux,0|1" mute the aux master
     int aux = 0, m = 0;
-    if (sscanf(v, "%d,%d", &aux, &m) == 2 && aux != mixer::MAIN) mixer::setAuxMute(aux, m != 0);   // main: not from a page
+    if (sscanf(v, "%d,%d", &aux, &m) == 2) mixer::setAuxMute(aux, m != 0);   // main too (a wall knob; the Mix page has no button for it)
   } else if (k == 'k') {                                 // "k:in,<MAIN>,0|1" mute a channel (main mix page)
     int in = 0, aux = 0, m = 0;
     if (sscanf(v, "%d,%d,%d", &in, &aux, &m) == 3 && aux == mixer::MAIN) mixer::setChannelMute(in, m != 0);

@@ -253,6 +253,7 @@ static uint32_t s_lastMsg = 0;
 static String s_auxNames[16];
 
 String auxName(int aux) {
+  if (aux == 17) return "Main";
   if (aux < 1 || aux > 16) return String();
   std::lock_guard<std::mutex> lk(mtx);
   return s_auxNames[aux - 1];
@@ -356,22 +357,22 @@ static void session() {
   }
 
   // The mixes this account may use: kept, for the Settings page's Mix list. An admin
-  // account may use every aux. (The soundboard's main mix, 17, isn't one for the dial.)
-  uint16_t allowed = 0;
+  // account may use every mix. 17 is the soundboard's main (FOH) mix: MAIN L and its mute.
+  uint32_t allowed = 0;
   const int ai = body.indexOf("\"auxes\":[");
   if (ai >= 0) {
     for (int i = ai + 9; i < (int)body.length() && body[i] != ']';) {
       const int a = atoi(body.c_str() + i);
-      if (a >= 1 && a <= 16) allowed |= 1 << (a - 1);
+      if (a >= 1 && a <= 17) allowed |= 1UL << (a - 1);
       while (i < (int)body.length() && body[i] != ',' && body[i] != ']') i++;
       if (body[i] == ',') i++;
     }
-  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0xFFFF;
+  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0x1FFFF;
   s_signedIn = true;
   if (!S.allowedKnown || S.allowed != allowed) { S.allowed = allowed; settings::saveAllowed(); }
   if (!(allowed >> (S.aux - 1) & 1)) {
     // Not this account's mix (any more): say so, and look again now and then (it may get ticked).
-    const String m = "AUX " + String(S.aux) + " not allowed for " + S.user;
+    const String m = (S.aux == 17 ? String("Main") : "AUX " + String(S.aux)) + " not allowed for " + S.user;
     setConn(Conn::NotAllowed, m.c_str());
     wait(20000);
     return;

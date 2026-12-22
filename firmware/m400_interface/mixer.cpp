@@ -350,11 +350,14 @@ static bool nextCommand(Cmd &c, uint32_t now) {
     if (s_pollAuxIdx >= na) { s_pollAuxIdx = 0; s_pollItem = 0; }
     const int aux = auxes[s_pollAuxIdx], n = S.shownCount;
     if (aux == MAIN) {
-      // main mix: each shown channel's fader, then its mute, then MAIN L
+      // main mix: each shown channel's fader, then its mute, then MAIN L and its mute
+      // (only those two for a viewer without the channels, e.g. a wall knob)
+      if (!sends[s_pollAuxIdx] && s_pollItem < 2 * n) s_pollItem = 2 * n;
       if (s_pollItem < n) snprintf(c.body, sizeof(c.body), "FDQ:I%d", S.shown[s_pollItem]);
       else if (s_pollItem < 2 * n) snprintf(c.body, sizeof(c.body), "MUQ:I%d", S.shown[s_pollItem - n]);
-      else strcpy(c.body, "FDQ:MAL");
-      if (++s_pollItem > 2 * n) { s_pollItem = 0; s_pollAuxIdx++; }
+      else if (s_pollItem == 2 * n) strcpy(c.body, "FDQ:MAL");
+      else strcpy(c.body, "MUQ:MAL");
+      if (++s_pollItem > 2 * n + 1) { s_pollItem = 0; s_pollAuxIdx++; }
     } else {
       if (!sends[s_pollAuxIdx] && s_pollItem < n) s_pollItem = n;
       if (s_pollItem < n) snprintf(c.body, sizeof(c.body), "AXQ:I%d,AX%d", S.shown[s_pollItem], aux);

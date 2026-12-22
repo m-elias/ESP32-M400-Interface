@@ -29,7 +29,7 @@ String knobJson() {
   j += ",\"signedIn\":" + String(soundboard::signedIn() ? "true" : "false");
   j += ",\"allowed\":";        // the account's mixes, as last heard (null: never signed in)
   if (!S.allowedKnown) j += "null";
-  else { j += '['; bool first = true; for (int a = 1; a <= 16; a++) if (S.allowed >> (a - 1) & 1) { if (!first) j += ','; j += String(a); first = false; } j += ']'; }
+  else { j += '['; bool first = true; for (int a = 1; a <= 17; a++) if (S.allowed >> (a - 1) & 1) { if (!first) j += ','; j += String(a); first = false; } j += ']'; }
   j += ",\"auxNames\":[";   // the M-400's names, "" until the soundboard has sent them
   for (int a = 1; a <= 16; a++) { if (a > 1) j += ','; j += "\"" + net::jsonEscape(soundboard::auxName(a)) + "\""; }
   j += "]}";
@@ -61,7 +61,7 @@ static void addKnobRoutes() {
     }
     if (r->hasParam("aux", true)) {   // the mix: only one the account may use (when that's known)
       const int aux = webui::formArg(r, "aux").toInt();
-      if (aux < 1 || aux > 16) { r->send(400, "text/plain", "Mix: AUX 1 to 16."); return; }
+      if (aux < 1 || aux > 17) { r->send(400, "text/plain", "Mix: AUX 1 to 16, or 17 for the main mix."); return; }
       if (S.allowedKnown && !(S.allowed >> (aux - 1) & 1) && aux != S.aux) {
         r->send(400, "text/plain", "The account " + S.user + " isn't allowed that mix."); return;
       }

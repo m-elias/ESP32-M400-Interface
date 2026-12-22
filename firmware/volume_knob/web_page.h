@@ -41,7 +41,7 @@ static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawl
 <script>
 const $=id=>document.getElementById(id);
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
-function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+function auxLabel(k,a){if(a==17)return 'Main (FOH)';const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
 function db(t){if(t===null||t===undefined)return'—';if(t==='INF')return'−∞ dB';return(t/10).toFixed(t%10?1:0).replace('-','−')+' dB';}
 async function refresh(){
   try{
@@ -106,7 +106,7 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
 <script>
 const $=id=>document.getElementById(id);
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
-function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+function auxLabel(k,a){if(a==17)return 'Main (FOH)';const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
 // The Mix list: only the mixes the account may use (as the soundboard said at the last
 // sign-in), plus the saved one if it isn't one of them any more. Greyed out until the
 // dial has signed in. Refreshed every 2 s without losing a choice not yet saved.
@@ -122,7 +122,7 @@ function drawMix(k){
   $('auxHint').textContent=!k.signedIn
     ? 'The mixes '+u+' may use appear once the dial signs in to the soundboard. Check the sign-in above.'
     : !allowed.length ? u+" isn't allowed any mix yet: tick one for "+u+" on the soundboard's Users page."
-    : !allowed.includes(k.aux) ? u+" isn't allowed AUX "+k.aux+' any more. Pick another, or tick it for '+u+" on the soundboard's Users page."
+    : !allowed.includes(k.aux) ? u+" isn't allowed "+(k.aux==17?'the main mix':'AUX '+k.aux)+' any more. Pick another, or tick it for '+u+" on the soundboard's Users page."
     : 'The mixes ticked for '+u+" on the soundboard's Users page.";
 }
 function drawLink(k){

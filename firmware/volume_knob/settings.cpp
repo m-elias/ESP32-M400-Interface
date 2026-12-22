@@ -42,14 +42,14 @@ void begin() {
   if (S.host.indexOf('/') >= 0) S.host = S.host.substring(0, S.host.indexOf('/'));
   S.user       = p.getString("user", KNOB_DEFAULT_USER);
   S.userPw     = p.getString("upw", "");
-  S.aux        = constrain(p.getUChar("aux", KNOB_DEFAULT_AUX), 1, 16);
+  S.aux        = constrain(p.getUChar("aux", KNOB_DEFAULT_AUX), 1, 17);
   S.maxLevel   = constrain(p.getShort("max", 100), -800, 100);
   S.brightness = constrain(p.getUChar("bri", 80), 5, 100);
   S.offWhenMixerOff = p.getBool("off", true);
   // "rev" (v0.2.3 and older) meant the opposite: its "Normal" turned the wrong way.
   S.reverse    = p.isKey("dir") ? p.getBool("dir", false) : p.isKey("rev") ? !p.getBool("rev", false) : false;
-  S.allowedKnown = p.isKey("allowed");
-  S.allowed    = p.getUShort("allowed", 0);
+  S.allowedKnown = p.isKey("mixes");
+  S.allowed    = p.getULong("mixes", 0);
   p.end();
 }
 
@@ -69,14 +69,15 @@ void save() {
 
 void saveAllowed() {
   p.begin("knob", false);
-  p.putUShort("allowed", S.allowed);
+  p.putULong("mixes", S.allowed);
+  p.remove("allowed");   // v0.2.9-4's 16-bit list
   p.end();
   S.allowedKnown = true;
 }
 
 void clearAllowed() {
   p.begin("knob", false);
-  p.remove("allowed");
+  p.remove("mixes"); p.remove("allowed");
   p.end();
   S.allowed = 0; S.allowedKnown = false;
 }

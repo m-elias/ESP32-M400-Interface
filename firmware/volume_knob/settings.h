@@ -9,12 +9,12 @@ namespace settings {
 struct Settings {
   String host;          // the soundboard, e.g. soundboard.local or an IP address
   String user, userPw;  // musician account on the soundboard
-  uint8_t aux;          // 1..16
+  uint8_t aux;          // 1..16 an aux, 17 the soundboard's main (FOH) mix
   int16_t maxLevel;     // tenths of a dB, -800..100
   uint8_t brightness;   // 5..100 %
   bool offWhenMixerOff; // screen off while the M-400 isn't answering
   bool reverse;         // knob direction
-  uint16_t allowed;     // the mixes the account may use (bit 0 = AUX 1), as the soundboard last said
+  uint32_t allowed;     // the mixes the account may use (bit 0 = AUX 1, bit 16 = main), as the soundboard last said
   bool allowedKnown;    // false until the dial has signed in once
 };
 
