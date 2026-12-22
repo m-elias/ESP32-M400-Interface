@@ -76,6 +76,13 @@ static void fmtLevel(int16_t t, char *out, size_t n) {
   else snprintf(out, n, "%s%d.%d", t < 0 ? "-" : "", abs(t) / 10, abs(t) % 10);
 }
 
+// The mix at the top: its name, with the aux number in small type above it; just
+// "AUX 13" (or "MAIN") when the M-400 has no name for it.
+static void mixName(Arduino_GFX *g, const View &v) {
+  if (v.tag[0]) center(g, v.tag, 118, u8g2_font_fub11_tr, HINT);
+  center(g, v.label, 152, u8g2_font_fub17_tr, DIM);
+}
+
 static void drawLevel(Arduino_GFX *g, const View &v) {
   const bool muted = v.muted == 1;
   g->fillScreen(muted ? BG_MUTED : BG);
@@ -84,7 +91,7 @@ static void drawLevel(Arduino_GFX *g, const View &v) {
   if (f > 0) arc(g, 0, f, muted ? RED_ARC : ringColour(v.level));
   if (v.maxLevel < 100) tick(g, levelToFraction(v.maxLevel), AMBER);
 
-  center(g, v.label, 150, u8g2_font_fub17_tr, DIM);
+  mixName(g, v);
   char num[12];
   fmtLevel(v.level, num, sizeof(num));
   if (muted) {
@@ -109,7 +116,7 @@ static void drawLevel(Arduino_GFX *g, const View &v) {
 static void drawMessage(Arduino_GFX *g, const View &v) {
   g->fillScreen(BG);
   arc(g, 0, 1, TRACK);
-  center(g, v.label, 150, u8g2_font_fub17_tr, DIM);
+  mixName(g, v);
   center(g, v.title, 240, u8g2_font_fub25_tr, TEXT);
   center(g, v.line1, 290, u8g2_font_fub14_tr, HINT);
   center(g, v.line2, 322, u8g2_font_fub14_tr, HINT);

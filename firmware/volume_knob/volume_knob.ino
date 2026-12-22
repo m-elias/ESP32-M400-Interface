@@ -81,9 +81,15 @@ static void infoRows(ui::View &v, const soundboard::Status &st) {
   row(5, "Firmware", FW_VERSION);
 }
 
-static void upperName(char *out, size_t n) {
-  strlcpy(out, S.user.c_str(), n);
-  for (char *p = out; *p; p++) *p = toupper(*p);
+// The mix's label for the screen: the M-400's name for it under its number, or just
+// the number when it has no name (or the name is only the number again, "AUX13").
+static void mixLabel(ui::View &v) {
+  const String num = S.aux == 17 ? String("MAIN") : "AUX " + String(S.aux);
+  String name = soundboard::auxName(S.aux); name.trim();
+  String plain = name; plain.replace(" ", ""); plain.toUpperCase();
+  String plainNum = num; plainNum.replace(" ", "");
+  if (S.aux == 17 || !name.length() || plain == plainNum) { strlcpy(v.label, num.c_str(), sizeof(v.label)); v.tag[0] = 0; }
+  else { strlcpy(v.label, name.c_str(), sizeof(v.label)); strlcpy(v.tag, num.c_str(), sizeof(v.tag)); }
 }
 
 // Forgotten admin password: hold the push while the knob starts and keep holding 10 s.
@@ -219,7 +225,7 @@ void loop() {
   // ---- what to show ----
   ui::View v;
   memset(&v, 0, sizeof(v));
-  upperName(v.label, sizeof(v.label));
+  mixLabel(v);
   const soundboard::Status cur = soundboard::status();             // includes the change just made
   if (s_mode == Mode::Info) {
     v.screen = ui::Screen::Info;
