@@ -48,6 +48,8 @@ void begin() {
   S.offWhenMixerOff = p.getBool("off", true);
   // "rev" (v0.2.3 and older) meant the opposite: its "Normal" turned the wrong way.
   S.reverse    = p.isKey("dir") ? p.getBool("dir", false) : p.isKey("rev") ? !p.getBool("rev", false) : false;
+  S.allowedKnown = p.isKey("allowed");
+  S.allowed    = p.getUShort("allowed", 0);
   p.end();
 }
 
@@ -63,6 +65,20 @@ void save() {
   p.putBool("dir", S.reverse);
   p.remove("rev");
   p.end();
+}
+
+void saveAllowed() {
+  p.begin("knob", false);
+  p.putUShort("allowed", S.allowed);
+  p.end();
+  S.allowedKnown = true;
+}
+
+void clearAllowed() {
+  p.begin("knob", false);
+  p.remove("allowed");
+  p.end();
+  S.allowed = 0; S.allowedKnown = false;
 }
 
 }  // namespace settings

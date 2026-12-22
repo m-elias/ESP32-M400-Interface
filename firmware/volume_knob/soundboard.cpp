@@ -13,6 +13,7 @@ using settings::S;
 static std::mutex mtx;
 static Status s_st = {Conn::NoWifi, false, false, LEVEL_UNKNOWN, -1, 0, ""};
 static volatile bool s_restart = false;
+static volatile bool s_signedIn = false;    // the sign-in worked (shown on the Settings page)
 
 // Changes from the knob, sent by the task (latest wins).
 static bool s_wantLevel = false, s_wantMute = false;
@@ -47,13 +48,15 @@ void setMute(bool m) {
   std::lock_guard<std::mutex> lk(mtx);
   s_st.muted = m; s_outMute = m; s_wantMute = true; s_localAt = millis();
 }
-void restart() { s_restart = true; }
+void restart() { s_restart = true; s_signedIn = false; }
+bool signedIn() { return s_signedIn; }
 
 static void setConn(Conn c, const char *msg = "") {
   std::lock_guard<std::mutex> lk(mtx);
   if (s_st.conn != c) Serial.printf("link: %s %s\r\n", connText(c), msg);
   s_st.conn = c;
   strlcpy(s_st.msg, msg, sizeof(s_st.msg));
+  if (c == Conn::NoWifi || c == Conn::CantFind || c == Conn::BadLogin || c == Conn::MustChange) s_signedIn = false;
   if (c != Conn::Up) { s_st.mixerOk = false; }
 }
 
@@ -350,6 +353,28 @@ static void session() {
     }
     Serial.println("link: set the account's password from the knob's settings");
     code = http("GET", "/api/me", "", body);
+  }
+
+  // The mixes this account may use: kept, for the Settings page's Mix list. An admin
+  // account may use every aux. (The soundboard's main mix, 17, isn't one for the dial.)
+  uint16_t allowed = 0;
+  const int ai = body.indexOf("\"auxes\":[");
+  if (ai >= 0) {
+    for (int i = ai + 9; i < (int)body.length() && body[i] != ']';) {
+      const int a = atoi(body.c_str() + i);
+      if (a >= 1 && a <= 16) allowed |= 1 << (a - 1);
+      while (i < (int)body.length() && body[i] != ',' && body[i] != ']') i++;
+      if (body[i] == ',') i++;
+    }
+  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0xFFFF;
+  s_signedIn = true;
+  if (!S.allowedKnown || S.allowed != allowed) { S.allowed = allowed; settings::saveAllowed(); }
+  if (!(allowed >> (S.aux - 1) & 1)) {
+    // Not this account's mix (any more): say so, and look again now and then (it may get ticked).
+    const String m = "AUX " + String(S.aux) + " not allowed for " + S.user;
+    setConn(Conn::NotAllowed, m.c_str());
+    wait(20000);
+    return;
   }
 
   if (!wsOpen()) {

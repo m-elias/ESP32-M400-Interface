@@ -76,8 +76,14 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
     <div class="form-group"><label for="upw">Account password</label>
       <input type="password" id="upw" maxlength="32" autocomplete="new-password">
       <p class="hint">A musician on the soundboard's Users page, allowed only this mix. Pick a new password here (4–32 letters and numbers, not the name): when the account is new or its password was reset, the knob sets it to this one by itself. Leave blank to keep the saved one.</p></div>
-    <div class="form-group"><label for="aux">Mix</label><select id="aux"></select></div>
-    <button class="touch-button" onclick="saveLink()">Save</button>
+    <button class="touch-button" onclick="saveLink()">Save and sign in</button>
+    <p class="hint" id="linkSt" style="text-align:center">…</p>
+    <div class="save-group" style="border-top:1px solid var(--border,#3a4556);margin-top:14px;padding-top:6px">
+      <div class="form-group"><label for="aux">Mix</label><select id="aux" disabled style="transition:opacity .2s"></select>
+        <style>#aux:disabled{opacity:.45;cursor:not-allowed}</style>
+        <p class="hint" id="auxHint"></p></div>
+      <button class="touch-button" onclick="saveAux()">Save</button>
+    </div>
   </div>
   <div class="card">
     )rawliteral" H2 R"rawliteral(Knob</h2>
@@ -100,21 +106,47 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
 <script>
 const $=id=>document.getElementById(id);
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
-for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
 function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+// The Mix list: only the mixes the account may use (as the soundboard said at the last
+// sign-in), plus the saved one if it isn't one of them any more. Greyed out until the
+// dial has signed in. Refreshed every 2 s without losing a choice not yet saved.
+let savedAux=0, listKey='';
+function drawMix(k){
+  const allowed=k.allowed||[], sel=$('aux'), keep=+sel.value||k.aux, u=k.user||'the account';
+  const opts=[...allowed]; if(!opts.includes(k.aux)) opts.unshift(k.aux);
+  const key=JSON.stringify([opts,k.aux,k.auxNames,allowed]);
+  if(key!==listKey){ listKey=key;
+    sel.innerHTML=opts.map(a=>'<option value="'+a+'">'+auxLabel(k,a)+(allowed.includes(a)||!k.allowed?'':' (not allowed)')+'</option>').join('');
+    sel.value=opts.includes(keep)?keep:k.aux; }
+  sel.disabled=!k.signedIn;
+  $('auxHint').textContent=!k.signedIn
+    ? 'The mixes '+u+' may use appear once the dial signs in to the soundboard. Check the sign-in above.'
+    : !allowed.length ? u+" isn't allowed any mix yet: tick one for "+u+" on the soundboard's Users page."
+    : !allowed.includes(k.aux) ? u+" isn't allowed AUX "+k.aux+' any more. Pick another, or tick it for '+u+" on the soundboard's Users page."
+    : 'The mixes ticked for '+u+" on the soundboard's Users page.";
+}
+function drawLink(k){
+  const u=k.user||'the account';
+  $('linkSt').textContent=k.signedIn?(k.conn=='Soundboard busy'?'Signed in as '+u+'; the soundboard is busy (too many pages open).':'Signed in as '+u+'.')
+    : k.conn=='Connecting'?'Signing in…' : (k.conn+(k.msg?': '+k.msg:'')).replace(/\.?$/,'.');
+}
 function show(k){
-  [...$('aux').options].forEach(o=>o.textContent=auxLabel(k,+o.value));
-  $('host').value=k.host;$('user').value=k.user;$('aux').value=k.aux;$('upw').value='';
+  $('host').value=k.host;$('user').value=k.user;$('upw').value='';
   $('upw').placeholder=k.upwSet?'Saved':'Not set';
+  savedAux=k.aux; listKey=''; $('aux').value=''; drawMix(k); $('aux').value=k.aux; drawLink(k);
   $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev;
 }
 async function load(){ try{ show((await (await fetch('/api/status',{cache:'no-store'})).json()).knob); }catch(e){} }
-async function save(data,what){
+async function live(){ try{ const k=(await (await fetch('/api/status',{cache:'no-store'})).json()).knob; drawLink(k); drawMix(k); }catch(e){} }
+async function save(data,what,after){
   const r=await post('/api/knob',data);
   if(!r.ok){ msg(r.text,false); return; }
-  show(JSON.parse(r.text)); msg(what+' saved.',true);
+  const k=JSON.parse(r.text); after?after(k):show(k); msg(what+' saved.',true);
 }
-function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value,aux:$('aux').value},'Soundboard settings'); }
-function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings'); }
+function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value},'Sign-in',k=>{ $('upw').value=''; $('upw').placeholder=k.upwSet?'Saved':'Not set'; drawLink(k); drawMix(k); }); }
+function saveAux(){ save({aux:$('aux').value},'Mix',k=>{ listKey=''; drawMix(k); $('aux').value=k.aux; }); }
+setInterval(live,2000);
+function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings',
+  k=>{ $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev; }); }
 load();
 </script></body></html>)rawliteral";

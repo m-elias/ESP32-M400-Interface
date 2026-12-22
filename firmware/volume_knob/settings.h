@@ -14,12 +14,16 @@ struct Settings {
   uint8_t brightness;   // 5..100 %
   bool offWhenMixerOff; // screen off while the M-400 isn't answering
   bool reverse;         // knob direction
+  uint16_t allowed;     // the mixes the account may use (bit 0 = AUX 1), as the soundboard last said
+  bool allowedKnown;    // false until the dial has signed in once
 };
 
 extern Settings S;
 
 void begin();
 void save();
+void saveAllowed();   // just S.allowed (after a sign-in)
+void clearAllowed();  // another soundboard or account: not known until it signs in
 // A factory reset (webui::factoryReset) erases these too ("knob" is in WEBUI_APP_NAMESPACES).
 
 }  // namespace settings

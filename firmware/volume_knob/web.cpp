@@ -26,6 +26,10 @@ String knobJson() {
   j += ",\"host\":\"" + net::jsonEscape(S.host) + "\",\"user\":\"" + net::jsonEscape(S.user) + "\",\"upwSet\":" + String(S.userPw.length() ? "true" : "false");
   j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
   j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
+  j += ",\"signedIn\":" + String(soundboard::signedIn() ? "true" : "false");
+  j += ",\"allowed\":";        // the account's mixes, as last heard (null: never signed in)
+  if (!S.allowedKnown) j += "null";
+  else { j += '['; bool first = true; for (int a = 1; a <= 16; a++) if (S.allowed >> (a - 1) & 1) { if (!first) j += ','; j += String(a); first = false; } j += ']'; }
   j += ",\"auxNames\":[";   // the M-400's names, "" until the soundboard has sent them
   for (int a = 1; a <= 16; a++) { if (a > 1) j += ','; j += "\"" + net::jsonEscape(soundboard::auxName(a)) + "\""; }
   j += "]}";
@@ -44,17 +48,24 @@ static void addKnobRoutes() {
       if (host.indexOf('/') >= 0) host = host.substring(0, host.indexOf('/'));
       String user = webui::formArg(r, "user"); user.trim();
       const String upw = webui::formArg(r, "upw");
-      const int aux = webui::formArg(r, "aux").toInt();
       if (!host.length()) { r->send(400, "text/plain", "Enter the soundboard's address."); return; }
       if (!user.length() || user.length() > 16) { r->send(400, "text/plain", "Account name: 1 to 16 characters."); return; }
-      if (aux < 1 || aux > 16) { r->send(400, "text/plain", "Mix: AUX 1 to 16."); return; }
       if (upw.length()) {
         if (upw.length() < 4 || upw.length() > 32) { r->send(400, "text/plain", "Account password: 4 to 32 letters and numbers."); return; }
         for (char c : upw) if (!isalnum((unsigned char)c)) { r->send(400, "text/plain", "Account password: letters and numbers only."); return; }
         if (upw.equalsIgnoreCase(user)) { r->send(400, "text/plain", "Account password: pick something other than the account name."); return; }
         S.userPw = upw;
       }
-      S.host = host; S.user = user; S.aux = aux;
+      if (host != S.host || !user.equalsIgnoreCase(S.user)) settings::clearAllowed();   // another account's mixes
+      S.host = host; S.user = user;
+    }
+    if (r->hasParam("aux", true)) {   // the mix: only one the account may use (when that's known)
+      const int aux = webui::formArg(r, "aux").toInt();
+      if (aux < 1 || aux > 16) { r->send(400, "text/plain", "Mix: AUX 1 to 16."); return; }
+      if (S.allowedKnown && !(S.allowed >> (aux - 1) & 1) && aux != S.aux) {
+        r->send(400, "text/plain", "The account " + S.user + " isn't allowed that mix."); return;
+      }
+      S.aux = aux;
     }
     if (r->hasParam("max", true)) {
       const float maxDb = webui::formArg(r, "max").toFloat();
