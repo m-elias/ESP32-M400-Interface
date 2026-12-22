@@ -20,7 +20,8 @@ static const char *const SCENE_NAMES[] = { "SERVICE", "REHEARSAL", "SPEAKER ONLY
 
 static char     s_in[IN][7], s_aux[AX][7];
 static int16_t  s_send[SCENES][IN][AX], s_master[SCENES][AX];
-static bool     s_mute[AX];
+static int16_t  s_fader[SCENES][IN], s_mainL[SCENES];   // channel faders and MAIN L (the main mix)
+static bool     s_mute[AX], s_chMute[IN], s_mainMute;
 static int      s_scene = 0;
 static bool     s_recalled = false;   // like the M-400: no scene recalled since (pretend) power-up
 static uint32_t s_rand = 1;
@@ -69,8 +70,10 @@ void begin(uint32_t seed) {
         s_send[sc][i][a] = v;
       }
     }
+    s_mainL[sc] = 0;
+    for (int i = 0; i < IN; i++) s_fader[sc][i] = i < 24 ? (int16_t)(-150 + (int16_t)(rnd() % 150)) : mixer::LEVEL_INF;
   }
-  memset(s_mute, 0, sizeof(s_mute));
+  memset(s_mute, 0, sizeof(s_mute)); memset(s_chMute, 0, sizeof(s_chMute)); s_mainMute = false;
   reset();
 }
 
@@ -160,26 +163,34 @@ static void handle(const char *frame) {
   }
   if (cmd == "FDQ") {
     if (np != 1) { err(0); return; }
-    int a = parseAux(params[0]);
-    if (!a) { reply("FDS:" + params[0] + ",0.0"); return; }    // other channels: not simulated, read as 0 dB
-    reply("FDS:" + params[0] + "," + mixer::levelText(s_master[sc][a - 1])); return;
+    int a = parseAux(params[0]), ch = parseCh(params[0]);
+    if (a) { reply("FDS:" + params[0] + "," + mixer::levelText(s_master[sc][a - 1])); return; }
+    if (ch) { reply("FDS:" + params[0] + "," + mixer::levelText(s_fader[sc][ch - 1])); return; }
+    if (params[0] == "MAL" || params[0] == "MAR") { reply("FDS:" + params[0] + "," + mixer::levelText(s_mainL[sc])); return; }
+    reply("FDS:" + params[0] + ",0.0"); return;                  // other faders: not simulated, read as 0 dB
   }
   if (cmd == "FDC") {
     if (np != 2) { err(0); return; }
-    int a = parseAux(params[0]); int16_t lv;
+    int a = parseAux(params[0]), ch = parseCh(params[0]); int16_t lv;
     if (!mixer::parseLevel(params[1].c_str(), lv)) { err(5); return; }
     if (a) s_master[sc][a - 1] = lv;
+    else if (ch) s_fader[sc][ch - 1] = lv;
+    else if (params[0] == "MAL" || params[0] == "MAR") s_mainL[sc] = lv;
     ack(); return;
   }
   if (cmd == "MUQ") {
     if (np != 1) { err(0); return; }
-    int a = parseAux(params[0]);
-    reply("MUS:" + params[0] + "," + String(a && s_mute[a - 1] ? 1 : 0)); return;
+    int a = parseAux(params[0]), ch = parseCh(params[0]);
+    const bool m = a ? s_mute[a - 1] : ch ? s_chMute[ch - 1] : (params[0] == "MAL" || params[0] == "MAR") && s_mainMute;
+    reply("MUS:" + params[0] + "," + String(m ? 1 : 0)); return;
   }
   if (cmd == "MUC") {
     if (np != 2) { err(0); return; }
-    int a = parseAux(params[0]);
-    if (a) s_mute[a - 1] = params[1] == "1";
+    int a = parseAux(params[0]), ch = parseCh(params[0]);
+    const bool m = params[1] == "1";
+    if (a) s_mute[a - 1] = m;
+    else if (ch) s_chMute[ch - 1] = m;
+    else if (params[0] == "MAL" || params[0] == "MAR") s_mainMute = m;
     ack(); return;
   }
   if (cmd == "PNQ") { if (np != 1) { err(0); return; } reply("PNS:" + params[0] + ",C"); return; }
@@ -217,7 +228,7 @@ int read() {
 }
 
 void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, uint16_t activityS,
-          uint16_t openAuxes, const uint8_t *shown, int shownCount) {
+          uint32_t openAuxes, const uint8_t *shown, int shownCount) {
   s_baud = baud >= 1200 ? baud : 115200;
   s_latency = latencyMs; s_drop = dropPct; s_busy = busyPct;
   const uint32_t now = millis();
@@ -233,18 +244,20 @@ void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, u
   if (activityS && now - s_lastMove > activityS * 1000UL) {
     s_lastMove = now;
     // On a mix someone is looking at, so the move shows up on a page.
-    int auxes[16], na = 0;
-    for (int k = 0; k < 16; k++) if (openAuxes >> k & 1) auxes[na++] = k;
-    const int a = na ? auxes[rnd() % na] : (int)(rnd() % 8);
+    int auxes[17], na = 0;
+    for (int k = 0; k < 17; k++) if (openAuxes >> k & 1) auxes[na++] = k;
+    const int a = na ? auxes[rnd() % na] : (int)(rnd() % 8);   // 16 = the main mix
     const int i = shownCount > 0 ? shown[rnd() % shownCount] - 1 : (int)(rnd() % 24);
-    int16_t &v = s_send[s_scene][i][a];
+    int16_t &v = a == AX ? s_fader[s_scene][i] : s_send[s_scene][i][a];
     int16_t base = v == mixer::LEVEL_INF ? -300 : v;
     int16_t step = (int16_t)(30 + rnd() % 91);           // 3-12 dB, up or down
     if (rnd() & 1) step = -step;
     if (base + step > mixer::LEVEL_MAX || base + step < -600) step = -step;   // bounce off the ends
     v = (int16_t)constrain(base + step, (int)mixer::LEVEL_MIN, (int)mixer::LEVEL_MAX);
-    Serial.printf("[%7.1fs] sim: console moved CH%d -> AUX%d to %s dB\r\n", now / 1000.0, i + 1, a + 1,
-                  mixer::levelText(v).c_str());
+    if (a == AX) Serial.printf("[%7.1fs] sim: console moved the CH%d fader to %s dB\r\n", now / 1000.0, i + 1,
+                               mixer::levelText(v).c_str());
+    else Serial.printf("[%7.1fs] sim: console moved CH%d -> AUX%d to %s dB\r\n", now / 1000.0, i + 1, a + 1,
+                       mixer::levelText(v).c_str());
   }
 }
 

@@ -34,11 +34,15 @@ static std::mutex  mtx;
 static Preferences prefs;
 static Settings    S;
 
-static int16_t  s_send[IN][AX], s_master[AX];
-static int8_t   s_mute[AX];                            // aux master mute: -1 not read, 0 on, 1 muted
-static uint32_t s_wrSend[IN][AX], s_wrMaster[AX], s_wrMute[AX];    // when the device last changed it (millis, 0 = never)
+// Mixes 1..AX are the auxes, index AX (mix MAIN) the main mix: its "sends" are the
+// channel faders and its master MAIN L.
+static constexpr int MX = AX + 1;
+static int16_t  s_send[IN][MX], s_master[MX];
+static int8_t   s_mute[MX];                            // master mute: -1 not read, 0 on, 1 muted
+static int8_t   s_chMute[IN];                          // channel mute (main mix)
+static uint32_t s_wrSend[IN][MX], s_wrMaster[MX], s_wrMute[MX], s_wrChMute[IN];   // when the device last changed it (millis, 0 = never)
 static char     s_inName[IN][7], s_auxName[AX][7];
-static uint32_t s_auxVer[AX + 1], s_namesVer = 1;
+static uint32_t s_auxVer[MX + 1], s_namesVer = 1;
 static int      s_scene = -2;                         // -2 not read, -1 none recalled
 static String   s_sceneName, s_mixerVersion;
 static uint64_t s_namesDue = 0;                       // bits 0-47 inputs, 48-63 auxes
@@ -334,7 +338,7 @@ static bool nextCommand(Cmd &c, uint32_t now) {
   }
   // Polls: the auxes someone has open, in turn
   // (an aux only watched for its master and mute, like the dial's, skips the sends)
-  uint8_t auxes[AX]; bool sends[AX]; int na = 0;
+  uint8_t auxes[MX]; bool sends[MX]; int na = 0;
   for (auto &v : s_view) {
     if (!v.id || !v.aux) continue;
     int k = 0;
@@ -344,12 +348,20 @@ static bool nextCommand(Cmd &c, uint32_t now) {
   }
   if (na && now - s_lastPoll >= S.pollGapMs) {
     if (s_pollAuxIdx >= na) { s_pollAuxIdx = 0; s_pollItem = 0; }
-    const int aux = auxes[s_pollAuxIdx];
-    if (!sends[s_pollAuxIdx] && s_pollItem < S.shownCount) s_pollItem = S.shownCount;
-    if (s_pollItem < S.shownCount) snprintf(c.body, sizeof(c.body), "AXQ:I%d,AX%d", S.shown[s_pollItem], aux);
-    else if (s_pollItem == S.shownCount) snprintf(c.body, sizeof(c.body), "FDQ:AX%d", aux);
-    else snprintf(c.body, sizeof(c.body), "MUQ:AX%d", aux);
-    if (++s_pollItem > S.shownCount + 1) { s_pollItem = 0; s_pollAuxIdx++; }
+    const int aux = auxes[s_pollAuxIdx], n = S.shownCount;
+    if (aux == MAIN) {
+      // main mix: each shown channel's fader, then its mute, then MAIN L
+      if (s_pollItem < n) snprintf(c.body, sizeof(c.body), "FDQ:I%d", S.shown[s_pollItem]);
+      else if (s_pollItem < 2 * n) snprintf(c.body, sizeof(c.body), "MUQ:I%d", S.shown[s_pollItem - n]);
+      else strcpy(c.body, "FDQ:MAL");
+      if (++s_pollItem > 2 * n) { s_pollItem = 0; s_pollAuxIdx++; }
+    } else {
+      if (!sends[s_pollAuxIdx] && s_pollItem < n) s_pollItem = n;
+      if (s_pollItem < n) snprintf(c.body, sizeof(c.body), "AXQ:I%d,AX%d", S.shown[s_pollItem], aux);
+      else if (s_pollItem == n) snprintf(c.body, sizeof(c.body), "FDQ:AX%d", aux);
+      else snprintf(c.body, sizeof(c.body), "MUQ:AX%d", aux);
+      if (++s_pollItem > n + 1) { s_pollItem = 0; s_pollAuxIdx++; }
+    }
     s_lastPoll = now;
     c.src = SrcPoll; return true;
   }
@@ -398,16 +410,28 @@ static void applyReply(const char *f) {
     if ((int32_t)(s_wrSend[ch - 1][a - 1] - s_sentAt) > 0) return;  // changed here since we asked
     if (s_send[ch - 1][a - 1] != lv) { s_send[ch - 1][a - 1] = lv; s_auxVer[a]++; }
   } else if (!strncmp(f, "FDS", 3) && n >= 2) {
-    const int a = auxNum(p[0]);
+    const int ch = chNum(p[0]);
+    const int a = p[0] == "MAL" ? MAIN : auxNum(p[0]);
     int16_t lv;
-    if (!a || !parseLevel(p[1].c_str(), lv)) return;
+    if ((!a && !ch) || !parseLevel(p[1].c_str(), lv)) return;
+    if (ch) {                                              // a channel fader: the main mix
+      if ((int32_t)(s_wrSend[ch - 1][AX] - s_sentAt) > 0) return;
+      if (s_send[ch - 1][AX] != lv) { s_send[ch - 1][AX] = lv; s_auxVer[MAIN]++; }
+      return;
+    }
     if ((int32_t)(s_wrMaster[a - 1] - s_sentAt) > 0) return;
     if (s_master[a - 1] != lv) { s_master[a - 1] = lv; s_auxVer[a]++; }
   } else if (!strncmp(f, "MUS", 3) && n >= 2) {
-    const int a = auxNum(p[0]);
+    const int ch = chNum(p[0]);
+    const int a = p[0] == "MAL" ? MAIN : auxNum(p[0]);
+    const int8_t m = p[1].toInt() ? 1 : 0;
+    if (ch) {                                              // a channel's own mute: the main mix
+      if ((int32_t)(s_wrChMute[ch - 1] - s_sentAt) > 0) return;
+      if (s_chMute[ch - 1] != m) { s_chMute[ch - 1] = m; s_auxVer[MAIN]++; }
+      return;
+    }
     if (!a) return;
     if ((int32_t)(s_wrMute[a - 1] - s_sentAt) > 0) return;
-    const int8_t m = p[1].toInt() ? 1 : 0;
     if (s_mute[a - 1] != m) { s_mute[a - 1] = m; s_auxVer[a]++; }
   } else if (!strncmp(f, "CNS", 3) && n >= 2) {
     const int ch = chNum(p[0]), a = auxNum(p[0]);
@@ -550,8 +574,8 @@ static void readPort() {                      // mtx held
 // ---- public: lifecycle --------------------------------------------------------
 
 void begin() {
-  for (int i = 0; i < IN; i++) for (int a = 0; a < AX; a++) s_send[i][a] = LEVEL_UNKNOWN;
-  for (int a = 0; a < AX; a++) { s_master[a] = LEVEL_UNKNOWN; s_mute[a] = -1; }
+  for (int i = 0; i < IN; i++) { for (int a = 0; a < MX; a++) s_send[i][a] = LEVEL_UNKNOWN; s_chMute[i] = -1; }
+  for (int a = 0; a < MX; a++) { s_master[a] = LEVEL_UNKNOWN; s_mute[a] = -1; }
   memset(s_inName, 0, sizeof(s_inName)); memset(s_auxName, 0, sizeof(s_auxName));
   memset(s_view, 0, sizeof(s_view)); memset(&s_st, 0, sizeof(s_st));
   loadSettings();
@@ -566,7 +590,7 @@ void loop() {
   std::lock_guard<std::mutex> lk(mtx);
   const uint32_t now = millis();
   if (S.simulated) {
-    uint16_t open = 0;                                   // auxes some page has open
+    uint32_t open = 0;                                   // mixes some page has open (bit 16: main)
     for (auto &v : s_view) if (v.id && v.aux) open |= 1 << (v.aux - 1);
     sim::loop(S.baud, S.simLatencyMs, S.simDropPct, S.simBusyPct, S.simActivityS, open, S.shown, S.shownCount);
   }
@@ -614,49 +638,68 @@ void loop() {
 // ---- public: state -------------------------------------------------------------
 
 int16_t send(int in, int aux) {
-  if (in < 1 || in > IN || aux < 1 || aux > AX) return LEVEL_UNKNOWN;
+  if (in < 1 || in > IN || aux < 1 || aux > MAIN) return LEVEL_UNKNOWN;
   std::lock_guard<std::mutex> lk(mtx); return s_send[in - 1][aux - 1];
 }
 int16_t auxMaster(int aux) {
-  if (aux < 1 || aux > AX) return LEVEL_UNKNOWN;
+  if (aux < 1 || aux > MAIN) return LEVEL_UNKNOWN;
   std::lock_guard<std::mutex> lk(mtx); return s_master[aux - 1];
+}
+int channelMute(int in) {
+  if (in < 1 || in > IN) return -1;
+  std::lock_guard<std::mutex> lk(mtx); return s_chMute[in - 1];
 }
 String inputName(int in) { if (in < 1 || in > IN) return String(); std::lock_guard<std::mutex> lk(mtx); return s_inName[in - 1]; }
 String auxName(int aux)  { if (aux < 1 || aux > AX) return String(); std::lock_guard<std::mutex> lk(mtx); return s_auxName[aux - 1]; }
-uint32_t auxVersion(int aux) { std::lock_guard<std::mutex> lk(mtx); return aux >= 1 && aux <= AX ? s_auxVer[aux] : 0; }
+uint32_t auxVersion(int aux) { std::lock_guard<std::mutex> lk(mtx); return aux >= 1 && aux <= MAIN ? s_auxVer[aux] : 0; }
 uint32_t namesVersion() { std::lock_guard<std::mutex> lk(mtx); return s_namesVer; }
 
 void setSend(int in, int aux, int16_t level) {
-  if (in < 1 || in > IN || aux < 1 || aux > AX) return;
+  if (in < 1 || in > IN || aux < 1 || aux > MAIN) return;
   if (level != LEVEL_INF) level = constrain(level, LEVEL_MIN, LEVEL_MAX);
   std::lock_guard<std::mutex> lk(mtx);
   s_send[in - 1][aux - 1] = level; s_wrSend[in - 1][aux - 1] = millis() | 1; s_auxVer[aux]++;
-  char b[64]; int key = snprintf(b, sizeof(b), "AXC:I%d,AX%d", in, aux);
-  snprintf(b + key, sizeof(b) - key, ",%s,C", levelText(level).c_str());
+  char b[64]; int key;
+  if (aux == MAIN) {                                     // the channel's own fader
+    key = snprintf(b, sizeof(b), "FDC:I%d", in);
+    snprintf(b + key, sizeof(b) - key, ",%s", levelText(level).c_str());
+  } else {
+    key = snprintf(b, sizeof(b), "AXC:I%d,AX%d", in, aux);
+    snprintf(b + key, sizeof(b) - key, ",%s,C", levelText(level).c_str());
+  }
   if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
 }
 
 void setAuxMaster(int aux, int16_t level) {
-  if (aux < 1 || aux > AX) return;
+  if (aux < 1 || aux > MAIN) return;
   if (level != LEVEL_INF) level = constrain(level, LEVEL_MIN, LEVEL_MAX);
   std::lock_guard<std::mutex> lk(mtx);
   s_master[aux - 1] = level; s_wrMaster[aux - 1] = millis() | 1; s_auxVer[aux]++;
-  char b[64]; int key = snprintf(b, sizeof(b), "FDC:AX%d", aux);
+  char b[64]; int key = aux == MAIN ? snprintf(b, sizeof(b), "FDC:MAL") : snprintf(b, sizeof(b), "FDC:AX%d", aux);
   snprintf(b + key, sizeof(b) - key, ",%s", levelText(level).c_str());
   if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
 }
 
 void setAuxMute(int aux, bool muted) {
-  if (aux < 1 || aux > AX) return;
+  if (aux < 1 || aux > MAIN) return;
   std::lock_guard<std::mutex> lk(mtx);
   s_mute[aux - 1] = muted; s_wrMute[aux - 1] = millis() | 1; s_auxVer[aux]++;
-  char b[24]; int key = snprintf(b, sizeof(b), "MUC:AX%d", aux);
+  char b[24]; int key = aux == MAIN ? snprintf(b, sizeof(b), "MUC:MAL") : snprintf(b, sizeof(b), "MUC:AX%d", aux);
+  snprintf(b + key, sizeof(b) - key, ",%d", muted ? 1 : 0);
+  if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
+}
+
+void setChannelMute(int in, bool muted) {
+  if (in < 1 || in > IN) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_chMute[in - 1] = muted; s_wrChMute[in - 1] = millis() | 1; s_auxVer[MAIN]++;
+  char b[24]; int key = snprintf(b, sizeof(b), "MUC:I%d", in);
   snprintf(b + key, sizeof(b) - key, ",%d", muted ? 1 : 0);
   if (!qPushWrite(b, key)) logAdd(3, false, 0, "queue full: change dropped");
 }
 
 void watch(int viewer, int aux, bool sends) {
-  if (aux < 0 || aux > AX) return;
+  if (aux < 0 || aux > MAIN) return;
   std::lock_guard<std::mutex> lk(mtx);
   Viewer *free = nullptr;
   for (auto &v : s_view) {
@@ -810,12 +853,18 @@ String namesJson() {
 }
 
 String auxJson(int aux) {
-  if (aux < 1 || aux > AX) return "null";
+  if (aux < 1 || aux > MAIN) return "null";
   std::lock_guard<std::mutex> lk(mtx);
   String j = "{\"a\":" + String(aux) + ",\"v\":" + String(s_auxVer[aux]) + ",\"m\":" + lvJson(s_master[aux - 1]) +
              ",\"mu\":" + String((int)s_mute[aux - 1]) + ",\"s\":[";
   for (int i = 0; i < S.shownCount; i++) { if (i) j += ','; j += lvJson(s_send[S.shown[i] - 1][aux - 1]); }
-  return j + "]}";
+  j += ']';
+  if (aux == MAIN) {
+    j += ",\"cm\":[";
+    for (int i = 0; i < S.shownCount; i++) { if (i) j += ','; j += String((int)s_chMute[S.shown[i] - 1]); }
+    j += ']';
+  }
+  return j + "}";
 }
 
 uint32_t logSeq() { std::lock_guard<std::mutex> lk(mtx); return s_logSeq; }

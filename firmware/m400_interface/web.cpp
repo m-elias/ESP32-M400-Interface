@@ -39,6 +39,9 @@ void loop() { wsLoop(); }
 //   from the page:  "w:<aux>"            show this aux (0 = none)
 //                   "s:<in>,<aux>,<lvl>" set a send (tenths of a dB, or INF)
 //                   "m:<aux>,<lvl>"      set an aux master
+//                   "u:<aux>,0|1"        mute an aux master
+//                   "k:<in>,17,0|1"      mute a channel (main mix only)
+//                   <aux> 17 is the main mix: "sends" are the channel faders, the master MAIN L
 //                   "l:<on>,<polls>"     traffic log on/off, with polls or not
 //                   "r:<command>"        raw command for the test console
 //                   "n"                  read every name again
@@ -119,15 +122,15 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
     user = cl->user; }
   if (user >= 0) {                                       // a musician: only their auxes
     if (k == 'l' || k == 'r' || k == 'n') return;
-    int aux = k == 's' ? 0 : atoi(v);
-    if (k == 's') { int in = 0; sscanf(v, "%d,%d", &in, &aux); }
+    int aux = k == 's' || k == 'k' ? 0 : atoi(v);
+    if (k == 's' || k == 'k') { int in = 0; sscanf(v, "%d,%d", &in, &aux); }
     if (!(k == 'w' && aux == 0) && !users::allowed(user, aux)) {
       c->text("{\"t\":\"err\",\"msg\":\"That mix isn't one of yours.\"}");
       return;
     }
   }
   if (k == 'w') {
-    const int aux = constrain(atoi(v), 0, mixer::AUXES);
+    const int aux = constrain(atoi(v), 0, mixer::MAIN);
     const bool sends = !strstr(v, ",m");                 // "w:13,m": master and mute only (the dial)
     { std::lock_guard<std::mutex> lk(s_clMtx);
       if (Client *cl = clientFor(c->id(), false)) { cl->aux = aux; cl->auxVer = 0; } }
@@ -144,7 +147,10 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       mixer::setAuxMaster(aux, !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv));
   } else if (k == 'u') {                                 // "u:aux,0|1" mute the aux master
     int aux = 0, m = 0;
-    if (sscanf(v, "%d,%d", &aux, &m) == 2) mixer::setAuxMute(aux, m != 0);
+    if (sscanf(v, "%d,%d", &aux, &m) == 2 && aux != mixer::MAIN) mixer::setAuxMute(aux, m != 0);   // main: not from a page
+  } else if (k == 'k') {                                 // "k:in,<MAIN>,0|1" mute a channel (main mix page)
+    int in = 0, aux = 0, m = 0;
+    if (sscanf(v, "%d,%d,%d", &in, &aux, &m) == 3 && aux == mixer::MAIN) mixer::setChannelMute(in, m != 0);
   } else if (k == 'l') {
     std::lock_guard<std::mutex> lk(s_clMtx);
     if (Client *cl = clientFor(c->id(), false)) {
@@ -202,7 +208,7 @@ static void wsLoop() {
   struct Out { uint32_t id; bool close; String msg; };
   std::vector<Out> out;
   String linkFull, linkShort, namesMsg;                       // built once per pass, when needed
-  String auxMsg[mixer::AUXES + 1];
+  String auxMsg[mixer::MAIN + 1];
   std::vector<String> notes;
   {
     std::lock_guard<std::mutex> lk(s_clMtx);
@@ -380,14 +386,14 @@ static void addUsersPageRoutes() {
 
 // ---- musicians ----------------------------------------------------------------
 
-static uint16_t auxMaskArg(AsyncWebServerRequest *r) {   // "1,2,5" -> bits
+static uint32_t auxMaskArg(AsyncWebServerRequest *r) {   // "1,2,5,17" -> bits (17 = the main mix)
   String v = formArg(r, "aux");
-  uint16_t m = 0;
+  uint32_t m = 0;
   int i = 0;
   while (i < (int)v.length()) {
     int c = v.indexOf(',', i); if (c < 0) c = v.length();
     int a = v.substring(i, c).toInt();
-    if (a >= 1 && a <= mixer::AUXES) m |= 1 << (a - 1);
+    if (a >= 1 && a <= mixer::MAIN) m |= 1UL << (a - 1);
     i = c + 1;
   }
   return m;
