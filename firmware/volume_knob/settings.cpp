@@ -2,11 +2,21 @@
 #include "settings.h"
 #include "config.h"
 #include <Preferences.h>
+#include <mutex>
 
 namespace settings {
 
 Settings S;
 static Preferences p;
+// The web server (changes) and the link task (reads) run in different tasks: the link's
+// Strings are changed and copied only under this, and saving to flash too.
+static std::recursive_mutex s_mtx;
+std::recursive_mutex &lock() { return s_mtx; }
+
+void linkCopy(String &host, String &user, String &pw) {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
+  host = S.host; user = S.user; pw = S.userPw;
+}
 
 // v0.2.1 and older kept Wi-Fi, the device name and the admin password in "knob". Move them
 // to where the soundboard's code keeps them ("net", "auth") so an update keeps them.
@@ -54,6 +64,7 @@ void begin() {
 }
 
 void save() {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   p.begin("knob", false);
   p.putString("host", S.host);
   p.putString("user", S.user);
@@ -68,6 +79,7 @@ void save() {
 }
 
 void saveAllowed() {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   p.begin("knob", false);
   p.putULong("mixes", S.allowed);
   p.remove("allowed");   // v0.2.9-4's 16-bit list
@@ -76,6 +88,7 @@ void saveAllowed() {
 }
 
 void clearAllowed() {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   p.begin("knob", false);
   p.remove("mixes"); p.remove("allowed");
   p.end();

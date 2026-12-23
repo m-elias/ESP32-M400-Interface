@@ -19,7 +19,7 @@
 namespace mixer {
 
 static constexpr int      IN = INPUTS, AX = AUXES;
-static constexpr int      QUEUE = 40;
+static constexpr int      QUEUE = 64;      // two musicians' Recalls at once (25 changes each) fit
 static constexpr int      LOG_N = 200;
 static constexpr int      VIEWERS = 12;
 static constexpr uint32_t SCENE_CHECK_MS = 3000;   // look for scene recalls this often
@@ -519,9 +519,13 @@ static void onFrame(const char *f) {          // mtx held
     }
     if (code == 2 && s_cur.tries < (s_cur.src == SrcUser ? 6 : 3)) {   // busy: try again shortly
       s_cur.tries++; s_st.retries++;
-      qPush(s_cur.body, s_cur.src, true);
-      s_q[s_qHead].tries = s_cur.tries;
-      s_busy = false; s_quietUntil = millis() + 30;
+      if (qPush(s_cur.body, s_cur.src, true)) {
+        s_q[s_qHead].tries = s_cur.tries;
+        s_busy = false; s_quietUntil = millis() + 30;
+      } else {                                  // queue full: the retry can't be queued
+        logAdd(3, false, 0, "queue full: retry dropped");
+        finish(false);
+      }
       return;
     }
     finish(false);
@@ -648,6 +652,7 @@ int16_t auxMaster(int aux) {
   if (aux < 1 || aux > MAIN) return LEVEL_UNKNOWN;
   std::lock_guard<std::mutex> lk(mtx); return s_master[aux - 1];
 }
+int queueRoom() { std::lock_guard<std::mutex> lk(mtx); return QUEUE - s_qCount; }
 int channelMute(int in) {
   if (in < 1 || in > IN) return -1;
   std::lock_guard<std::mutex> lk(mtx); return s_chMute[in - 1];

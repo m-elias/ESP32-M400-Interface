@@ -204,6 +204,8 @@ String recallMix(int slot, int aux) {
     if (!m.aux) return "Nothing saved yet. Press Save first.";
     logf("%s recalled their mix onto AUX %d", s_u[slot].name, aux);
   }
+  // All of it or nothing: with too little room in the queue some changes would be dropped.
+  if (mixer::queueRoom() < m.n + 1) return "The mixer is busy: try Recall again in a moment.";
   for (int i = 0; i < m.n && i < MIX_CH; i++) mixer::setSend(m.ch[i], aux, m.lvl[i]);
   mixer::setAuxMaster(aux, m.master);
   return String();

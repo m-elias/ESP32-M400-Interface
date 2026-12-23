@@ -202,6 +202,12 @@ int main() {
   run(1500);
   CHECK(mixer::send(2, 4) == -77, "recalled level on AUX 4: %d", mixer::send(2, 4));
   CHECK(mixer::auxMaster(4) == mixer::auxMaster(3), "recalled master");
+  // a full queue: Recall says busy instead of dropping part of the mix
+  for (int a = 5; a <= 7; a++) for (int i = 1; i <= 24; i++) mixer::setSend(i, a, -100);   // 72 changes, more than fit
+  CHECK(mixer::queueRoom() < 25 && has(users::recallMix(sam, 4), "busy"), "recall refused while the queue is full (room %d)", mixer::queueRoom());
+  run(8000);
+  CHECK(mixer::queueRoom() >= 60 && users::recallMix(sam, 4).isEmpty(), "recall fine once it has drained (room %d)", mixer::queueRoom());
+  run(1500);
 
   // Admin changes end sign-ins: generation bumps.
   uint16_t g = users::generation(sam);

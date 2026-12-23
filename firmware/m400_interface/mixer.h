@@ -53,6 +53,7 @@ int16_t auxMaster(int aux);
 constexpr int16_t LEVEL_UNKNOWN = -32767; // not read yet
 String  inputName(int in);               // trimmed; "" if not read yet
 String  auxName(int aux);
+int     queueRoom();                     // changes that still fit in the queue
 int     channelMute(int in);             // -1 not read, 0 on, 1 muted (the channel itself: main mix)
 uint32_t auxVersion(int aux);            // changes whenever that aux's levels change
 uint32_t namesVersion();

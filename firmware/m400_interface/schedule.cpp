@@ -3,6 +3,7 @@
 #include "schedule.h"
 #include "mixer.h"
 #include <Preferences.h>
+#include <mutex>
 #include <time.h>
 
 namespace schedule {
@@ -13,6 +14,11 @@ namespace schedule {
 // while the M-400 is already on gets an answer within a second or two, so it doesn't
 // mute anything; both powering up together does.
 static constexpr uint32_t OFF_FOR_MS = 10000;
+// With no scene recalled the scene can't tell a power-up from a dropout (a bumped cable),
+// so then the M-400 must have been silent at least this long, since it last answered: a
+// power cycle is off-time plus its start-up. (Not needed when the soundboard itself just
+// started and hasn't heard it yet: both powering up together.)
+static constexpr uint32_t NO_SCENE_OFF_MS = 30000;
 static constexpr uint32_t MUTE_DELAY_MS = 2000;      // after the first answer, then mute
 static constexpr const char *DEFAULT_TZ = "CST6CDT,M3.2.0,M11.1.0";   // Central
 
@@ -21,7 +27,12 @@ static uint16_t s_powerUp = 0;                       // auxes muted at power-up
 static Unmute   s_times[MAX_TIMES];
 static String   s_tz;
 static bool     s_wasAnswering = false;
+static bool     s_heardIt = false;                   // the M-400 has answered since this soundboard started
+static bool     s_quietAfterHeard = false;           // ... and the current silence began after that
 static uint32_t s_quietSince = 0;                    // not answering since (millis)
+static uint32_t s_silentMs = 0;                      // how long the last silence lasted
+// The web server changes the times, zone and power-up list while loop() reads them.
+static std::recursive_mutex s_mtx;
 static uint32_t s_muteAt = 0;                        // power-up mute due (0 = none)
 static uint32_t s_muteDeadline = 0;                  // ... decide by then even if the scene isn't read
 static constexpr uint32_t SCENE_WAIT_MS = 30000;
@@ -66,29 +77,40 @@ void begin() {
 }
 
 void loop() {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   const uint32_t now = millis();
 
   // ---- power-up mute ----
   const bool ans = mixer::answering();
   if (!ans) {
-    if (s_wasAnswering) s_quietSince = now;
+    if (s_wasAnswering) { s_quietSince = now; s_quietAfterHeard = s_heardIt; }
     s_muteAt = 0;
   } else if (!s_wasAnswering && now - s_quietSince >= OFF_FOR_MS && s_powerUp) {
     s_muteAt = (now + MUTE_DELAY_MS) | 1;
     s_muteDeadline = now + SCENE_WAIT_MS;
+    s_silentMs = now - s_quietSince;
   }
+  if (ans) s_heardIt = true;
   s_wasAnswering = ans;
-  // Answering again after a silence is only a power-up if the M-400 also has no scene
-  // recalled yet (a power-up clears it; a bumped cable or a long busy spell doesn't),
-  // so the in-ear mixes aren't muted in the middle of a service.
+  // Answering again after a silence is a power-up when the M-400 has no scene recalled
+  // (a power-up clears it; a bumped cable or a long busy spell doesn't) and, as no scene
+  // may be the usual state, the silence was long enough for a power cycle. So the in-ear
+  // mixes aren't muted in the middle of a service.
   if (s_muteAt && (int32_t)(now - s_muteAt) >= 0) {
     const int sc = mixer::scene();
-    if (sc == -1) { s_muteAt = 0; muteAll(s_powerUp, true, "M-400 powered up"); }
-    else if (sc >= 0) {
+    const bool longEnough = !s_quietAfterHeard || s_silentMs >= NO_SCENE_OFF_MS;
+    char why[100];
+    if (sc >= 0) {
       s_muteAt = 0;
       mixer::note("schedule: the M-400 answered again but has a scene recalled, so it didn't power up: nothing muted");
-    } else if ((int32_t)(now - s_muteDeadline) >= 0) {        // scene still not read: mute to be safe
-      s_muteAt = 0; muteAll(s_powerUp, true, "M-400 answered again (scene not read)");
+    } else if (sc == -1 || (int32_t)(now - s_muteDeadline) >= 0) {   // no scene, or still not read
+      s_muteAt = 0;
+      if (longEnough) muteAll(s_powerUp, true, sc == -1 ? "M-400 powered up" : "M-400 answered again (scene not read)");
+      else {
+        snprintf(why, sizeof(why), "schedule: the M-400 answered again after %u s, too short for a power-up: nothing muted",
+                 (unsigned)(s_silentMs / 1000));
+        mixer::note(why);
+      }
     }
   }
 
@@ -111,6 +133,7 @@ void loop() {
 }
 
 String json() {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   String j = "{\"powerUp\":" + String(s_powerUp) + ",\"tz\":\"" + s_tz + "\",\"times\":[";
   bool first = true;
   for (const Unmute &u : s_times) {
@@ -130,6 +153,7 @@ String json() {
 }
 
 String setPowerUpMutes(uint16_t auxes) {
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   s_powerUp = auxes;
   prefs.putUShort("pu", auxes);
   return "";
@@ -155,6 +179,7 @@ String setTimes(const String &list) {
     if (auxes < 1 || auxes > 0xFFFF) return "Each unmute time needs at least one aux.";
     t[n++] = { (uint8_t)days, (uint16_t)minute, (uint16_t)auxes };
   }
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   // A time that is unchanged keeps "already fired today" (it may have moved in the list),
   // so saving never fires it twice; a new or changed time can still fire this minute.
   int fired[MAX_TIMES];
@@ -173,6 +198,7 @@ String setTimes(const String &list) {
 
 String setZone(const String &tz) {
   if (!tz.length() || tz.length() > 60) return "Pick a time zone.";
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
   s_tz = tz;
   prefs.putString("tz", tz);
   setenv("TZ", tz.c_str(), 1);

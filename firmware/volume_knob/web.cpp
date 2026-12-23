@@ -46,46 +46,60 @@ static void addKnobRoutes() {
     soundboard::refreshMixes();
     r->send(200, "application/json", "{\"mixesV\":" + String(soundboard::mixesVersion()) + "}");
   });
+  // Every field is checked first; only then are they all applied together (under the
+  // settings lock, as the link task copies them), saved, and the link restarted if it changed.
   webui::server().on("/api/knob", HTTP_POST, [](AsyncWebServerRequest *r) {
-    const String oldLink = S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux);
-    if (r->hasParam("host", true)) {
-      String host = webui::formArg(r, "host"); host.trim();
+    const bool link = r->hasParam("host", true), mix = r->hasParam("aux", true), knob = r->hasParam("max", true);
+    String host, user, upw;
+    int aux = 0, bri = 0; float maxDb = 0;
+    if (link) {
+      host = webui::formArg(r, "host"); host.trim();
       // just the name or address: "http://soundboard.local/" becomes "soundboard.local"
       if (host.startsWith("http://")) host.remove(0, 7); else if (host.startsWith("https://")) host.remove(0, 8);
       if (host.indexOf('/') >= 0) host = host.substring(0, host.indexOf('/'));
-      String user = webui::formArg(r, "user"); user.trim();
-      const String upw = webui::formArg(r, "upw");
+      user = webui::formArg(r, "user"); user.trim();
+      upw = webui::formArg(r, "upw");
       if (!host.length()) { r->send(400, "text/plain", "Enter the soundboard's address."); return; }
       if (!user.length() || user.length() > 16) { r->send(400, "text/plain", "Account name: 1 to 16 characters."); return; }
       if (upw.length()) {
         if (upw.length() < 4 || upw.length() > 32) { r->send(400, "text/plain", "Account password: 4 to 32 letters and numbers."); return; }
         for (char c : upw) if (!isalnum((unsigned char)c)) { r->send(400, "text/plain", "Account password: letters and numbers only."); return; }
         if (upw.equalsIgnoreCase(user)) { r->send(400, "text/plain", "Account password: pick something other than the account name."); return; }
-        S.userPw = upw;
       }
-      if (host != S.host || !user.equalsIgnoreCase(S.user)) settings::clearAllowed();   // another account's mixes
-      S.host = host; S.user = user;
     }
-    if (r->hasParam("aux", true)) {   // the mix: only one the account may use (when that's known)
-      const int aux = webui::formArg(r, "aux").toInt();
+    if (mix) {   // the mix: only one the account may use (when that's known)
+      aux = webui::formArg(r, "aux").toInt();
       if (aux < 1 || aux > 17) { r->send(400, "text/plain", "Mix: AUX 1 to 16, or 17 for the main mix."); return; }
       if (S.allowedKnown && !(S.allowed >> (aux - 1) & 1) && aux != S.aux) {
-        r->send(400, "text/plain", "The account " + S.user + " isn't allowed that mix."); return;
+        r->send(400, "text/plain", "That account isn't allowed that mix."); return;
       }
-      S.aux = aux;
     }
-    if (r->hasParam("max", true)) {
-      const float maxDb = webui::formArg(r, "max").toFloat();
-      const int bri = webui::formArg(r, "bri").toInt();
+    if (knob) {
+      maxDb = webui::formArg(r, "max").toFloat();
+      bri = webui::formArg(r, "bri").toInt();
       if (maxDb < -80 || maxDb > 10) { r->send(400, "text/plain", "Max level: -80 to +10 dB."); return; }
       if (bri < 5 || bri > 100) { r->send(400, "text/plain", "Brightness: 5 to 100 %."); return; }
-      S.maxLevel = (int16_t)lroundf(maxDb * 10);
-      S.brightness = bri;
-      S.offWhenMixerOff = webui::formArg(r, "off") == "1";
-      S.reverse = webui::formArg(r, "rev") == "1";
     }
-    settings::save();
-    if (oldLink != S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux)) soundboard::restart();
+    bool relink = false;
+    {
+      std::lock_guard<std::recursive_mutex> lk(settings::lock());
+      if (link) {
+        const bool other = host != S.host || !user.equalsIgnoreCase(S.user);
+        relink = other || user != S.user || (upw.length() && upw != S.userPw);
+        if (other) settings::clearAllowed();   // another account's mixes
+        S.host = host; S.user = user;
+        if (upw.length()) S.userPw = upw;
+      }
+      if (mix && aux != S.aux) { S.aux = aux; relink = true; }
+      if (knob) {
+        S.maxLevel = (int16_t)lroundf(maxDb * 10);
+        S.brightness = bri;
+        S.offWhenMixerOff = webui::formArg(r, "off") == "1";
+        S.reverse = webui::formArg(r, "rev") == "1";
+      }
+      settings::save();
+    }
+    if (relink) soundboard::restart();
     webui::sendJson(r, knobJson());
   });
 }

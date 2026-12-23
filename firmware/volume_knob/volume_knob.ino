@@ -252,10 +252,10 @@ void loop() {
       snprintf(v.line1, sizeof(v.line1), "Joining %s", net::savedSsid().c_str());
     } else if (cur.conn == soundboard::Conn::Finding) {
       strlcpy(v.title, "Connecting", sizeof(v.title));
-      snprintf(v.line1, sizeof(v.line1), "to %s", S.host.c_str());
+      { String h, u, pw; settings::linkCopy(h, u, pw); snprintf(v.line1, sizeof(v.line1), "to %s", h.c_str()); }
     } else {
       strlcpy(v.title, soundboard::connText(cur.conn), sizeof(v.title));
-      strlcpy(v.line1, cur.msg[0] ? cur.msg : S.host.c_str(), sizeof(v.line1));
+      { String h, u, pw; settings::linkCopy(h, u, pw); strlcpy(v.line1, cur.msg[0] ? cur.msg : h.c_str(), sizeof(v.line1)); }
       snprintf(v.line2, sizeof(v.line2), "Settings: %s.local", net::hostname().c_str());
     }
   }

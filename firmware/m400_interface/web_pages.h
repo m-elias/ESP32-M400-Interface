@@ -41,10 +41,15 @@ let auxNames=[], mus=[], open=-1;
 // The M-400's aux name alone (e.g. IEM1 L); the number only for unnamed auxes.
 // 17 is the main (FOH) mix: listed first.
 function auxLabel(a){ if(a==17) return 'Main (FOH)'; const n=(auxNames[a-1]||'').trim(); return n||'AUX '+a; }
+// The main mix on a row of its own, apart from the in-ear auxes, with a warning: it moves
+// and mutes the house channels, which every in-ear mix hears too.
 function auxTicks(box,sel){
-  box.innerHTML=[17,...Array.from({length:16},(_,k)=>k+1)].map(a=>{const on=sel.includes(a);
-    return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;}).join('');
+  const tick=a=>{const on=sel.includes(a);
+    return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;};
+  box.innerHTML=Array.from({length:16},(_,k)=>tick(k+1)).join('')+
+    `<div class="mainrow">${tick(17)}<span class="hint">Moves and mutes the house channels, for everyone's mixes too. Only for people who mix the house.</span></div>`;
 }
+(()=>{const st=document.createElement('style');st.textContent='.auxgrid .mainrow{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;padding-top:10px;border-top:1px solid #3a4658}.auxgrid .mainrow label{flex:none;min-width:130px}.auxgrid .mainrow .hint{flex:1;min-width:180px;margin:0}';document.head.appendChild(st);})();
 const ticked=box=>[...box.querySelectorAll('input:checked')].map(i=>i.value).join(',');
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
 function drawMus(){
