@@ -21,6 +21,16 @@
 
 namespace web {
 
+// Gzipped pages (scripts/build.sh makes pages_gz.h from this build's pages, as listed
+// in gz_pages.txt). Without it, or if a copy doesn't match its page, the plain page goes out.
+#if __has_include("pages_gz.h")
+#include "pages_gz.h"
+#define SEND_PAGE(r, NAME)       webui::sendGzip(r, "text/html", NAME, NAME##_GZ, false)
+#define SEND_FILE(r, type, NAME) webui::sendGzip(r, type, NAME, NAME##_GZ, true)
+#else
+#define SEND_PAGE(r, NAME)       webui::sendPage(r, NAME)
+#define SEND_FILE(r, type, NAME) webui::sendProgmem(r, type, NAME, true)
+#endif
 using webui::sendProgmem;
 using webui::sendJson;
 using webui::sendResult;
@@ -181,9 +191,9 @@ static void wsLoop() {
   const uint32_t freeNow = webui::memFree(), lowest = webui::memLowest();
   if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
-    char b[112]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages",
+    char b[140]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages, web task stack %u bytes spare",
                          (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024),
-                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count());
+                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count(), (unsigned)webui::webStackSpare());
     mixer::note(b);
   }
   if (!ws.count()) return;
@@ -279,9 +289,9 @@ static void addMixerRoutes() {
   ws.onEvent(wsEvent);
   ws.handleHandshake([](AsyncWebServerRequest *r) { return auth::roleOf(r) != auth::Role::None; });
   webui::server().addHandler(&ws);
-  webui::server().on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", STRIPS_JS, true); });
-  webui::server().on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", DIAG_PAGE, false); });
-  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", SETTINGS_PAGE, false); });
+  webui::server().on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE(r, "text/javascript", STRIPS_JS); });
+  webui::server().on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, DIAG_PAGE); });
+  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, SETTINGS_PAGE); });
 
   webui::server().on("/api/mixer/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::settingsJson()); });
   webui::server().on("/api/mixer/settings", HTTP_POST, [](AsyncWebServerRequest *r) {
@@ -300,7 +310,11 @@ static void addMixerRoutes() {
   webui::server().on("/api/mixer/ping", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::pingStart(intArg(r, "n", 20))); });
   webui::server().on("/api/mixer/sweep", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::sweepStart(intArg(r, "aux", 1))); });
   webui::server().on("/api/mixer/test", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::pingJson()); });
-  webui::server().on("/api/mixer/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::namesJson()); });
+  // ?v=<version the page has>: just {"same":1} when no name, channel list or scene changed.
+  webui::server().on("/api/mixer/names", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (r->hasParam("v") && (uint32_t)r->getParam("v")->value().toInt() == mixer::namesVersion()) { sendJson(r, "{\"same\":1}"); return; }
+    sendJson(r, mixer::namesJson());
+  });
   webui::server().on("/api/mixer/names", HTTP_POST, [](AsyncWebServerRequest *r) { mixer::refreshNames(); r->send(200, "text/plain", "ok"); });
   webui::server().on("/api/mixer/clear", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (formArg(r, "what") == "log") mixer::clearLog(); else mixer::clearStats();
@@ -373,14 +387,23 @@ static void addPhoneRoutes() {
     if (svg.isEmpty()) { r->send(400, "text/plain", "Too long for a QR code."); return; }
     r->send(200, "image/svg+xml", svg);
   });
-  webui::server().on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", CARD_PAGE, false); });
+  webui::server().on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, CARD_PAGE); });
 }
 
 static void addUsersPageRoutes() {
-  webui::server().on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", USERS_PAGE, false); });
+  webui::server().on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, USERS_PAGE); });
   // GET only, so it can't swallow the POST /api/users/... routes.
+  // ?v=<version the page has>: just {"same":1} when nothing changed. Otherwise sent a
+  // musician at a time, never as one big text.
   webui::server().on("/api/users", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, "{\"max\":" + String(users::MAX) + ",\"users\":" + users::listJson() + "}");
+    const uint32_t v = users::version();
+    if (r->hasParam("v") && (uint32_t)r->getParam("v")->value().toInt() == v) { sendJson(r, "{\"same\":1}"); return; }
+    webui::sendPieces(r, "application/json", [v](int i, String &out) {
+      if (i == 0) { out = "{\"max\":" + String(users::MAX) + ",\"v\":" + String(v) + ",\"users\":["; return true; }
+      if (i <= users::MAX) { users::listEntry(i - 1, false, out); return true; }
+      if (i == users::MAX + 1) { out = "]}"; return true; }
+      return false;
+    });
   });
 }
 
@@ -499,10 +522,14 @@ void appMe(String &j, const auth::Who &who) {
 
 // The soundboard's part of the backup: the mixer link and channel list, and the
 // musicians (with their scrambled passwords only when secrets are included).
-void appBackup(String &j, bool secrets) {
-  j += ",\"mixer\":" + mixer::settingsJson();
-  j += ",\"users\":" + users::listJson(secrets);
-  j += ",\"schedule\":" + schedule::json();
+// The backup in pieces: mixer settings, the schedule, then the musicians one at a time.
+bool appBackupPiece(int i, String &j, bool secrets) {
+  if (i == 0) { j = ",\"mixer\":" + mixer::settingsJson(); return true; }
+  if (i == 1) { j = ",\"schedule\":" + schedule::json(); return true; }
+  if (i == 2) { j = ",\"users\":["; return true; }
+  if (i < 3 + users::MAX) { users::listEntry(i - 3, secrets, j); return true; }
+  if (i == 3 + users::MAX) { j = "]"; return true; }
+  return false;
 }
 
 // Signed out everywhere (-1) or one musician: close their open pages too.
@@ -536,7 +563,7 @@ void begin() {
   addPhoneRoutes();
   addMixerRoutes();
   addUsersPageRoutes();
-  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, MIX_PAGE); });
+  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, MIX_PAGE); });
 }
 
 }  // namespace web

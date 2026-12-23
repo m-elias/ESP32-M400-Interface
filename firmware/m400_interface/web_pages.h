@@ -73,10 +73,14 @@ function drawMus(){
   }).join('');
   const u=mus.find(x=>x.id===open); if(u) auxTicks($('edAux'),u.aux);
 }
+// Each list asks with the version it has and gets just {"same":1} when nothing changed.
+let musV=-1, namesV=-1;
 async function loadMus(){
   try{
-    const [l,n]=await Promise.all([fetch('/api/users').then(r=>r.json()),fetch('/api/mixer/names').then(r=>r.json())]);
-    mus=l.users; auxNames=n.aux||[];
+    const [l,n]=await Promise.all([fetch('/api/users?v='+musV).then(r=>r.json()),fetch('/api/mixer/names?v='+namesV).then(r=>r.json())]);
+    if(l.same&&n.same) return;
+    if(!l.same){ mus=l.users; musV=l.v; }
+    if(!n.same){ auxNames=n.aux||[]; namesV=n.v; }
     if(open>=0&&!mus.find(x=>x.id===open)) open=-1;
     drawMus();
     if(!$('addAux').children.length) auxTicks($('addAux'),[]);
@@ -111,7 +115,7 @@ async function delMus(id){
 loadMus();
 // Keep the list current (e.g. a musician finishing their first sign-in), but
 // not while one is open for editing, so typing isn't wiped.
-setInterval(()=>{ if(open<0&&document.visibilityState=='visible') loadMus(); },5000);
+wuiEvery(()=>open<0?loadMus():0,5000);
 </script></body></html>)rawliteral";
 
 // Shared by the Mix and Diagnostics pages: fader strips, dB taper, live link.
@@ -1022,7 +1026,7 @@ async function loadSched(){
   }catch(e){}
 }
 function showClock(s){ $('clk').textContent=s.clock||'not set yet (needs the internet)'; }
-setInterval(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
+wuiEvery(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
 $('tz').onchange=async()=>{
   const r=await post('/api/schedule',{tz:$('tz').value});
   if(!r.ok){msg(r.text,false);return;}

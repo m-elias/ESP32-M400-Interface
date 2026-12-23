@@ -327,20 +327,33 @@ void removeAll() {
   logf("all musicians deleted");
 }
 
+static String entryJson(int i, bool withHashes) {   // mtx held
+  const User &u = s_u[i];
+  String j = "{\"id\":" + String(i) + ",\"name\":\"" + esc(u.name) + "\",\"on\":" + String(u.flags & F_ENABLED ? "true" : "false") +
+             ",\"must\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") + ",\"aux\":" + auxList(maskOf(u)) +
+             ",\"mix\":" + mixJson(u.mix);
+  if (withHashes) j += ",\"hash\":\"" + String(u.hash) + "\"";
+  return j + "}";
+}
+
 String listJson(bool withHashes) {
   std::lock_guard<std::mutex> lk(mtx);
   String j = "[";
   for (int i = 0; i < MAX; i++) {
     if (!inUse(i)) continue;
-    const User &u = s_u[i];
     if (j.length() > 1) j += ",";
-    j += "{\"id\":" + String(i) + ",\"name\":\"" + esc(u.name) + "\",\"on\":" + String(u.flags & F_ENABLED ? "true" : "false") +
-         ",\"must\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") + ",\"aux\":" + auxList(maskOf(u)) +
-         ",\"mix\":" + mixJson(u.mix);
-    if (withHashes) j += ",\"hash\":\"" + String(u.hash) + "\"";
-    j += "}";
+    j += entryJson(i, withHashes);
   }
   return j + "]";
+}
+
+bool listEntry(int slot, bool withHashes, String &out) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (slot < 0 || slot >= MAX || !inUse(slot)) return false;
+  bool first = true;
+  for (int i = 0; i < slot; i++) if (inUse(i)) { first = false; break; }
+  out = (first ? "" : ",") + entryJson(slot, withHashes);
+  return true;
 }
 
 String namesJson() {

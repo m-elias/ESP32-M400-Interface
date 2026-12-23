@@ -13,6 +13,17 @@
 #define FW_VERSION "dev"
 #endif
 
+// Gzipped pages (scripts/build.sh makes pages_gz.h from this build's pages, as listed
+// in gz_pages.txt). Without it, or if a copy doesn't match its page, the plain page goes out.
+#if __has_include("pages_gz.h")
+#include "pages_gz.h"
+#define SEND_PAGE(r, NAME)       webui::sendGzip(r, "text/html", NAME, NAME##_GZ, false)
+#define SEND_FILE(r, type, NAME) webui::sendGzip(r, type, NAME, NAME##_GZ, true)
+#else
+#define SEND_PAGE(r, NAME)       webui::sendPage(r, NAME)
+#define SEND_FILE(r, type, NAME) webui::sendProgmem(r, type, NAME, true)
+#endif
+
 namespace web {
 
 using settings::S;
@@ -38,8 +49,8 @@ String knobJson() {
 }
 
 static void addKnobRoutes() {
-  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, STATUS_PAGE); });
-  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, SETTINGS_PAGE); });
+  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, STATUS_PAGE); });
+  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, SETTINGS_PAGE); });
   // Before "/api/knob" (it would also match this). The Settings page opened: read the
   // account's mixes from the soundboard again; the page watches mixesV for the answer.
   webui::server().on("/api/knob/mixes", HTTP_POST, [](AsyncWebServerRequest *r) {

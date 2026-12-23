@@ -58,7 +58,7 @@ async function refresh(){
     $('fw').textContent=j.fw;
   }catch(e){}
 }
-refresh();setInterval(refresh,2000);
+refresh();wuiEvery(refresh,2000);
 </script></body></html>)rawliteral";
 
 // ---- Settings ----
@@ -153,7 +153,7 @@ async function save(data,what,after){
 }
 function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value},'Sign-in',k=>{ $('upw').value=''; $('upw').placeholder=k.upwSet?'Saved':'Not set'; drawLink(k); drawMix(k); }); }
 function saveAux(){ save({aux:$('aux').value},'Mix',k=>{ listKey=''; drawMix(k); $('aux').value=k.aux; }); }
-setInterval(live,2000);
+wuiEvery(live,2000);
 function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings',
   k=>{ $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev; }); }
 load();

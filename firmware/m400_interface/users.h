@@ -24,6 +24,9 @@ constexpr int MIX_CH = 24;              // = mixer::MAX_SHOWN
 
 void begin();
 uint32_t version();                      // changes whenever any musician changes
+// One musician's entry of listJson(), with the ',' before it unless it's the first:
+// for sending the list in pieces. False (out untouched) if the slot is empty.
+bool     listEntry(int slot, bool withHashes, String &out);
 
 // ---- for sign-in: in src/webui/accounts.h (find, check, valid, generation, namesJson) ----
 

@@ -1,0 +1,7 @@
+# Pages and files sent gzipped (scripts/build.sh makes pages_gz.h from them): header NAME
+web_pages.h MIX_PAGE
+web_pages.h SETTINGS_PAGE
+web_pages.h USERS_PAGE
+web_pages.h DIAG_PAGE
+web_pages.h CARD_PAGE
+web_pages.h STRIPS_JS

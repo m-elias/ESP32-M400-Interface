@@ -781,7 +781,17 @@ int scene() { std::lock_guard<std::mutex> lk(mtx); return s_scene; }
 void note(const char *text) {
   Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, text);
   std::lock_guard<std::mutex> lk(mtx);
-  logAdd(2, false, 0, text);
+  // A log line holds 61 characters: a longer note goes on more lines, split at spaces.
+  constexpr size_t W = sizeof(LogE::text) - 1;
+  const char *p = text;
+  for (int lines = 0; lines < 4; lines++) {
+    size_t n = strlen(p);
+    if (n > W) { n = W; for (size_t k = W; k > W / 2; k--) if (p[k] == ' ') { n = k; break; } }
+    char t[sizeof(LogE::text)]; memcpy(t, p, n); t[n] = 0;
+    logAdd(2, false, 0, t);
+    p += n; while (*p == ' ') p++;
+    if (!*p) break;
+  }
 }
 
 void clearLog() { std::lock_guard<std::mutex> lk(mtx); for (auto &e : s_log) e.seq = 0; }
