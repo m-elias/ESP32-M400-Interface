@@ -27,6 +27,7 @@ String knobJson() {
   j += ",\"aux\":" + String(S.aux) + ",\"max\":" + String(S.maxLevel) + ",\"bri\":" + String(S.brightness);
   j += ",\"off\":" + String(S.offWhenMixerOff ? "true" : "false") + ",\"rev\":" + String(S.reverse ? "true" : "false");
   j += ",\"signedIn\":" + String(soundboard::signedIn() ? "true" : "false");
+  j += ",\"mixesV\":" + String(soundboard::mixesVersion());
   j += ",\"allowed\":";        // the account's mixes, as last heard (null: never signed in)
   if (!S.allowedKnown) j += "null";
   else { j += '['; bool first = true; for (int a = 1; a <= 17; a++) if (S.allowed >> (a - 1) & 1) { if (!first) j += ','; j += String(a); first = false; } j += ']'; }
@@ -39,6 +40,12 @@ String knobJson() {
 static void addKnobRoutes() {
   webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, STATUS_PAGE); });
   webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, SETTINGS_PAGE); });
+  // Before "/api/knob" (it would also match this). The Settings page opened: read the
+  // account's mixes from the soundboard again; the page watches mixesV for the answer.
+  webui::server().on("/api/knob/mixes", HTTP_POST, [](AsyncWebServerRequest *r) {
+    soundboard::refreshMixes();
+    r->send(200, "application/json", "{\"mixesV\":" + String(soundboard::mixesVersion()) + "}");
+  });
   webui::server().on("/api/knob", HTTP_POST, [](AsyncWebServerRequest *r) {
     const String oldLink = S.host + "|" + S.user + "|" + S.userPw + "|" + String(S.aux);
     if (r->hasParam("host", true)) {

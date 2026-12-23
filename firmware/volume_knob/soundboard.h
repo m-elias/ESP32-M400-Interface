@@ -37,6 +37,8 @@ void setLevel(int16_t tenths);   // shown at once; sent within ~40 ms
 void setMute(bool muted);
 void restart();                  // settings changed: sign in again
 bool signedIn();                 // the account's sign-in worked (it may still be refused its mix)
+void refreshMixes();             // read the account's allowed mixes again (the Settings page opened)
+uint32_t mixesVersion();         // goes up each time they are read
 
 const char *connText(Conn c);
 String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it; 17: "Main"

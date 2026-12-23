@@ -136,7 +136,15 @@ function show(k){
   savedAux=k.aux; listKey=''; $('aux').value=''; drawMix(k); $('aux').value=k.aux; drawLink(k);
   $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev;
 }
-async function load(){ try{ show((await (await fetch('/api/status',{cache:'no-store'})).json()).knob); }catch(e){} }
+async function load(){ try{ show((await (await fetch('/api/status',{cache:'no-store'})).json()).knob); }catch(e){} freshMixes(); }
+// Ask the dial to read the account's mixes from the soundboard again, then redraw the
+// list as soon as the answer is in (usually well under a second; give up after 3 s).
+async function freshMixes(){
+  try{ const r=await post('/api/knob/mixes',{}); if(!r.ok) return; const v=JSON.parse(r.text).mixesV;
+    for(let i=0;i<12;i++){ await new Promise(f=>setTimeout(f,250));
+      const k=(await (await fetch('/api/status',{cache:'no-store'})).json()).knob;
+      if(k.mixesV!==v){ drawLink(k); drawMix(k); return; } } }catch(e){}
+}
 async function live(){ try{ const k=(await (await fetch('/api/status',{cache:'no-store'})).json()).knob; drawLink(k); drawMix(k); }catch(e){} }
 async function save(data,what,after){
   const r=await post('/api/knob',data);

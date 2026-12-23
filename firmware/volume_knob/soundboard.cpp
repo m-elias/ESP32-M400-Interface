@@ -14,6 +14,8 @@ static std::mutex mtx;
 static Status s_st = {Conn::NoWifi, false, false, LEVEL_UNKNOWN, -1, 0, ""};
 static volatile bool s_restart = false;
 static volatile bool s_signedIn = false;    // the sign-in worked (shown on the Settings page)
+static volatile bool s_wantMixes = false;   // the Settings page opened: read the account's mixes again
+static volatile uint32_t s_mixesVer = 0;    // counts readings of them, so the page knows a fresh one came
 
 // Changes from the knob, sent by the task (latest wins).
 static bool s_wantLevel = false, s_wantMute = false;
@@ -50,6 +52,8 @@ void setMute(bool m) {
 }
 void restart() { s_restart = true; s_signedIn = false; }
 bool signedIn() { return s_signedIn; }
+void refreshMixes() { s_wantMixes = true; }
+uint32_t mixesVersion() { return s_mixesVer; }
 
 static void setConn(Conn c, const char *msg = "") {
   std::lock_guard<std::mutex> lk(mtx);
@@ -309,9 +313,32 @@ static void handle(const String &m) {
 
 // ---------------------------------------------------------------- task ----
 
-static void wait(uint32_t ms) {
+static void wait(uint32_t ms) {   // ends early for a restart, or (refused its mix) for a fresh look at the mixes
   uint32_t t0 = millis();
-  while (millis() - t0 < ms && !s_restart) delay(50);
+  while (millis() - t0 < ms && !s_restart && !(s_wantMixes && s_st.conn == Conn::NotAllowed)) delay(50);
+}
+
+// The mixes the account may use, from its /api/me answer: kept for the Settings page's
+// Mix list. An admin account may use every mix. 17 is the soundboard's main (FOH) mix.
+// Returns false when the dial's own mix isn't one of them (then it says so).
+static bool takeMixes(const String &body) {
+  uint32_t allowed = 0;
+  const int ai = body.indexOf("\"auxes\":[");
+  if (ai >= 0) {
+    for (int i = ai + 9; i < (int)body.length() && body[i] != ']';) {
+      const int a = atoi(body.c_str() + i);
+      if (a >= 1 && a <= 17) allowed |= 1UL << (a - 1);
+      while (i < (int)body.length() && body[i] != ',' && body[i] != ']') i++;
+      if (body[i] == ',') i++;
+    }
+  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0x1FFFF;
+  s_signedIn = true;
+  if (!S.allowedKnown || S.allowed != allowed) { S.allowed = allowed; settings::saveAllowed(); }
+  s_mixesVer++;
+  if (allowed >> (S.aux - 1) & 1) return true;
+  const String m = (S.aux == 17 ? String("Main") : "AUX " + String(S.aux)) + " not allowed for " + S.user;
+  setConn(Conn::NotAllowed, m.c_str());
+  return false;
 }
 
 static void session() {
@@ -356,24 +383,10 @@ static void session() {
     code = http("GET", "/api/me", "", body);
   }
 
-  // The mixes this account may use: kept, for the Settings page's Mix list. An admin
-  // account may use every mix. 17 is the soundboard's main (FOH) mix: MAIN L and its mute.
-  uint32_t allowed = 0;
-  const int ai = body.indexOf("\"auxes\":[");
-  if (ai >= 0) {
-    for (int i = ai + 9; i < (int)body.length() && body[i] != ']';) {
-      const int a = atoi(body.c_str() + i);
-      if (a >= 1 && a <= 17) allowed |= 1UL << (a - 1);
-      while (i < (int)body.length() && body[i] != ',' && body[i] != ']') i++;
-      if (body[i] == ',') i++;
-    }
-  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0x1FFFF;
-  s_signedIn = true;
-  if (!S.allowedKnown || S.allowed != allowed) { S.allowed = allowed; settings::saveAllowed(); }
-  if (!(allowed >> (S.aux - 1) & 1)) {
-    // Not this account's mix (any more): say so, and look again now and then (it may get ticked).
-    const String m = (S.aux == 17 ? String("Main") : "AUX " + String(S.aux)) + " not allowed for " + S.user;
-    setConn(Conn::NotAllowed, m.c_str());
+  s_wantMixes = false;
+  if (!takeMixes(body)) {
+    // Not this account's mix (any more): look again now and then (it may get ticked),
+    // or straight away when the Settings page opens.
     wait(20000);
     return;
   }
@@ -401,6 +414,11 @@ static void session() {
     if (!wsPoll(msg, got)) break;
     if (got) { handle(msg); if (status().conn != Conn::Up) { wait(10000); break; } continue; }
     if (millis() - s_lastMsg > QUIET_MS) { Serial.println("link: soundboard went quiet"); break; }
+    if (s_wantMixes) {   // the Settings page opened: its Mix list from the soundboard, fresh
+      s_wantMixes = false;
+      String b;
+      if (http("GET", "/api/me", "", b) == 200 && !takeMixes(b)) break;   // no longer allowed: stop
+    }
     if (millis() - lastSend >= 40) {
       bool sendL = false, sendM = false; int16_t l = 0; bool mu = false;
       { std::lock_guard<std::mutex> lk(mtx);
