@@ -712,7 +712,7 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
       <a class="mini" href="/api/mixer/log.txt">Download</a>
     </div>
     <div id="log" class="log mono"></div>
-    <p class="hint">→ sent · ← received (round trip in ms) · ! problem. The device keeps the last 200 lines; routine polls only while "Show polls" is on.</p>
+    <p class="hint">→ sent · ← received (round trip in ms) · ! problem. The device keeps the last 80 lines; routine polls only while "Show polls" is on.</p>
   </div>
 </div>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>

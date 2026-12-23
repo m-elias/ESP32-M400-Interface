@@ -20,7 +20,7 @@ namespace mixer {
 
 static constexpr int      IN = INPUTS, AX = AUXES;
 static constexpr int      QUEUE = 64;      // two musicians' Recalls at once (25 changes each) fit
-static constexpr int      LOG_N = 200;
+static constexpr int      LOG_N = 80;          // 76 bytes a line, held all the time
 static constexpr int      VIEWERS = 12;
 static constexpr uint32_t SCENE_CHECK_MS = 3000;   // look for scene recalls this often
 static constexpr uint32_t KEEPALIVE_MS   = 5000;   // nobody watching: a VRQ this often
@@ -104,7 +104,7 @@ static void logf(const char *fmt, ...) {
 
 // dir: 0 sent, 1 received, 2 note, 3 problem. Call with mtx held.
 // Routine polls are only kept while a page asks for them, so they don't push
-// the interesting lines out of the 200-line log.
+// the interesting lines out of the log (LOG_N lines).
 static void logAdd(uint8_t dir, bool poll, uint16_t rtt, const char *text) {
   if (poll && !s_logPolls) return;
   LogE &e = s_log[s_logSeq % LOG_N];
