@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "soundboard.h"
 #include "config.h"
+#include "icons.h"
 #include "src/webui/webui.h"
 #include "src/webui/net.h"
 
@@ -123,6 +124,12 @@ namespace webui {
 
 // /api/status gets the knob's part (the Status page and the knob's own screen use it).
 void appStatus(String &j) { j += ",\"knob\":" + web::knobJson(); }
+
+// The dial's own browser-tab icons (icons.h).
+const AppIcons *appIcons() {
+  static const AppIcons icons = { { TAB_32, TAB_32_LEN }, { TAB_48, TAB_48_LEN }, {}, {}, {} };
+  return &icons;
+}
 
 // The knob's part of the backup (the account password only with the passwords ticked).
 void appBackup(String &j, bool secrets) {
