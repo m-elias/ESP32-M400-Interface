@@ -57,9 +57,11 @@ if [ -f "$SKETCH_DIR/gz_pages.txt" ]; then
   python3 "$SKETCH_DIR/src/webui/tools/gzip_assets.py" --include "src/webui/webui.h" --out "$SKETCH_DIR/pages_gz.h" $ARGS
 fi
 
+# --wrap=esp_wifi_init: lets the shared library cap Wi-Fi's buffers on boards without PSRAM (WEBUI_WIFI_BUFS).
 arduino-cli compile \
   --fqbn "$FQBN" \
-  --build-property "compiler.cpp.extra_flags=-DFW_VERSION=\"$VERSION\" $BOARD_FLAG ${EXTRA_FLAGS:-}" \
+  --build-property "compiler.cpp.extra_flags=-DFW_VERSION=\"$VERSION\" -DWEBUI_WRAP_WIFI_INIT $BOARD_FLAG ${EXTRA_FLAGS:-}" \
+  --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
   --output-dir "$TMP" \
   "$SKETCH_DIR"
 
