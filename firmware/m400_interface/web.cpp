@@ -538,7 +538,8 @@ void appSignedOut(int user) {
 }
 
 // The core's notes (e.g. which request a sudden memory drop came with) go in Diagnostics.
-void appNote(const String &line) { mixer::note(line.c_str()); }
+// The shared library's notes (Wi-Fi, updates, restarts, sign-ins, memory): already on serial.
+void appNote(const String &line) { mixer::note(line.c_str(), false); }
 
 }  // namespace webui
 

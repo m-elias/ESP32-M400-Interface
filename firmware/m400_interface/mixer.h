@@ -65,7 +65,7 @@ void setAuxMute(int aux, bool muted);     // the aux master's mute (MUC)
 void setChannelMute(int in, bool muted);  // a channel's own mute (main mix page)
 bool answering();                         // the M-400 (or the simulator) is answering now
 int scene();                              // scene recalled: -2 not read yet, -1 none since power-up
-void note(const char *text);              // a line in the Diagnostics log (and serial)
+void note(const char *text, bool serial = true);   // a line in the Diagnostics log (and serial)
 // A page showing an aux: polled while at least one viewer has it open.
 void watch(int viewer, int aux, bool sends = true);   // aux 0 = none; sends false = master and mute only
 void unwatch(int viewer);

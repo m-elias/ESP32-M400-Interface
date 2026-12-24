@@ -778,8 +778,8 @@ bool answering() {
 
 int scene() { std::lock_guard<std::mutex> lk(mtx); return s_scene; }
 
-void note(const char *text) {
-  Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, text);
+void note(const char *text, bool serial) {
+  if (serial) Serial.printf("[%7.1fs] %s\r\n", millis() / 1000.0, text);
   std::lock_guard<std::mutex> lk(mtx);
   // A log line holds 61 characters: a longer note goes on more lines, split at spaces.
   constexpr size_t W = sizeof(LogE::text) - 1;
