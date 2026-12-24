@@ -156,5 +156,5 @@ function saveAux(){ save({aux:$('aux').value},'Mix',k=>{ listKey=''; drawMix(k);
 wuiEvery(live,2000);
 function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings',
   k=>{ $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev; }); }
-load();
+window.wuiPageLoad=load();   // the shared cards load after the dial's own settings
 </script></body></html>)rawliteral";

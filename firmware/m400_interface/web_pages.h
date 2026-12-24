@@ -77,7 +77,8 @@ function drawMus(){
 let musV=-1, namesV=-1;
 async function loadMus(){
   try{
-    const [l,n]=await Promise.all([fetch('/api/users?v='+musV).then(r=>r.json()),fetch('/api/mixer/names?v='+namesV).then(r=>r.json())]);
+    const l=await (await fetch('/api/users?v='+musV)).json();   // one after another: less memory at once
+    const n=await (await fetch('/api/mixer/names?v='+namesV)).json();
     if(l.same&&n.same) return;
     if(!l.same){ mus=l.users; musV=l.v; }
     if(!n.same){ auxNames=n.aux||[]; namesV=n.v; }
@@ -112,7 +113,7 @@ async function delMus(id){
   if(!confirm('Delete '+u.name+' and their saved mix?')) return;
   const r=await post('/api/users/delete',{id}); msg(r.ok?u.name+' deleted.':r.text,r.ok); open=-1; loadMus();
 }
-loadMus();
+window.wuiPageLoad=loadMus();   // the shared cards (sign-ins) load after the list
 // Keep the list current (e.g. a musician finishing their first sign-in), but
 // not while one is open for editing, so typing isn't wiped.
 wuiEvery(()=>open<0?loadMus():0,5000);
@@ -1026,13 +1027,11 @@ async function loadSched(){
   }catch(e){}
 }
 function showClock(s){ $('clk').textContent=s.clock||'not set yet (needs the internet)'; }
-wuiEvery(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
 $('tz').onchange=async()=>{
   const r=await post('/api/schedule',{tz:$('tz').value});
   if(!r.ok){msg(r.text,false);return;}
   showClock(JSON.parse(r.text)); msg('Time zone saved.',true);
 };
-loadSched();
 async function save(data,what){
   const r=await post('/api/mixer/settings',data);
   if(!r.ok){ msg(r.text,false); return; }
@@ -1041,5 +1040,8 @@ async function save(data,what){
 function saveLink(){ save({sim:sim?'1':'0',baud:$('baud').value,timeout:$('timeout').value,gap:$('gap').value},'Link settings'); }
 function saveShown(){ save({shown:$('shown').value},'Channels'); }
 function saveSim(){ save({simLatency:$('simLatency').value,simDrop:$('simDrop').value,simBusy:$('simBusy').value,simActivity:$('simActivity').value},'Simulator settings'); }
-load();
+// One request after another (each open request holds memory on the soundboard): the
+// link settings, then the schedule; the shared cards wait for this (wuiPageLoad).
+window.wuiPageLoad=(async()=>{ await load(); await loadSched(); })();
+wuiPageLoad.then(()=>wuiEvery(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000));
 </script></body></html>)rawliteral";
