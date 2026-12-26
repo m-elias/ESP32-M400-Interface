@@ -41,7 +41,7 @@ static const char STATUS_PAGE[] PROGMEM = PAGE_HEAD("Status - " APP_NAME) R"rawl
 <script>
 const $=id=>document.getElementById(id);
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
-function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+function auxLabel(k,a){if(a==17)return 'Main (FOH)';const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
 function db(t){if(t===null||t===undefined)return'—';if(t==='INF')return'−∞ dB';return(t/10).toFixed(t%10?1:0).replace('-','−')+' dB';}
 async function refresh(){
   try{
@@ -58,7 +58,7 @@ async function refresh(){
     $('fw').textContent=j.fw;
   }catch(e){}
 }
-refresh();setInterval(refresh,2000);
+refresh();wuiEvery(refresh,2000);
 </script></body></html>)rawliteral";
 
 // ---- Settings ----
@@ -76,8 +76,14 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
     <div class="form-group"><label for="upw">Account password</label>
       <input type="password" id="upw" maxlength="32" autocomplete="new-password">
       <p class="hint">A musician on the soundboard's Users page, allowed only this mix. Pick a new password here (4–32 letters and numbers, not the name): when the account is new or its password was reset, the knob sets it to this one by itself. Leave blank to keep the saved one.</p></div>
-    <div class="form-group"><label for="aux">Mix</label><select id="aux"></select></div>
-    <button class="touch-button" onclick="saveLink()">Save</button>
+    <button class="touch-button" onclick="saveLink()">Save and sign in</button>
+    <p class="hint" id="linkSt" style="text-align:center">…</p>
+    <div class="save-group" style="border-top:1px solid var(--border,#3a4556);margin-top:14px;padding-top:6px">
+      <div class="form-group"><label for="aux">Mix</label><select id="aux" disabled style="transition:opacity .2s"></select>
+        <style>#aux:disabled{opacity:.45;cursor:not-allowed}</style>
+        <p class="hint" id="auxHint"></p></div>
+      <button class="touch-button" onclick="saveAux()">Save</button>
+    </div>
   </div>
   <div class="card">
     )rawliteral" H2 R"rawliteral(Knob</h2>
@@ -100,21 +106,55 @@ static const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"
 <script>
 const $=id=>document.getElementById(id);
 async function post(url,data){const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};}
-for(let a=1;a<=16;a++){const o=document.createElement('option');o.value=a;o.textContent='AUX '+a;$('aux').appendChild(o);}
-function auxLabel(k,a){const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+function auxLabel(k,a){if(a==17)return 'Main (FOH)';const n=(k.auxNames||[])[a-1]||'';return 'AUX '+a+(n&&n.replace(/\s/g,'').toUpperCase()!='AUX'+a?' · '+n:'');}
+// The Mix list: only the mixes the account may use (as the soundboard said at the last
+// sign-in), plus the saved one if it isn't one of them any more. Greyed out until the
+// dial has signed in. Refreshed every 2 s without losing a choice not yet saved.
+let savedAux=0, listKey='';
+function drawMix(k){
+  const allowed=k.allowed||[], sel=$('aux'), keep=+sel.value||k.aux, u=k.user||'the account';
+  const opts=[...allowed]; if(!opts.includes(k.aux)) opts.unshift(k.aux);
+  const key=JSON.stringify([opts,k.aux,k.auxNames,allowed]);
+  if(key!==listKey){ listKey=key;
+    sel.innerHTML=opts.map(a=>'<option value="'+a+'">'+auxLabel(k,a)+(allowed.includes(a)||!k.allowed?'':' (not allowed)')+'</option>').join('');
+    sel.value=opts.includes(keep)?keep:k.aux; }
+  sel.disabled=!k.signedIn;
+  $('auxHint').textContent=!k.signedIn
+    ? 'The mixes '+u+' may use appear once the dial signs in to the soundboard. Check the sign-in above.'
+    : !allowed.length ? u+" isn't allowed any mix yet: tick one for "+u+" on the soundboard's Users page."
+    : !allowed.includes(k.aux) ? u+" isn't allowed "+(k.aux==17?'the main mix':'AUX '+k.aux)+' any more. Pick another, or tick it for '+u+" on the soundboard's Users page."
+    : 'The mixes ticked for '+u+" on the soundboard's Users page.";
+}
+function drawLink(k){
+  const u=k.user||'the account';
+  $('linkSt').textContent=k.signedIn?(k.conn=='Soundboard busy'?'Signed in as '+u+'; the soundboard is busy (too many pages open).':'Signed in as '+u+'.')
+    : k.conn=='Connecting'?'Signing in…' : (k.conn+(k.msg?': '+k.msg:'')).replace(/\.?$/,'.');
+}
 function show(k){
-  [...$('aux').options].forEach(o=>o.textContent=auxLabel(k,+o.value));
-  $('host').value=k.host;$('user').value=k.user;$('aux').value=k.aux;$('upw').value='';
+  $('host').value=k.host;$('user').value=k.user;$('upw').value='';
   $('upw').placeholder=k.upwSet?'Saved':'Not set';
+  savedAux=k.aux; listKey=''; $('aux').value=''; drawMix(k); $('aux').value=k.aux; drawLink(k);
   $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev;
 }
-async function load(){ try{ show((await (await fetch('/api/status',{cache:'no-store'})).json()).knob); }catch(e){} }
-async function save(data,what){
+async function load(){ try{ show((await (await fetch('/api/status',{cache:'no-store'})).json()).knob); }catch(e){} freshMixes(); }
+// Ask the dial to read the account's mixes from the soundboard again, then redraw the
+// list as soon as the answer is in (usually well under a second; give up after 3 s).
+async function freshMixes(){
+  try{ const r=await post('/api/knob/mixes',{}); if(!r.ok) return; const v=JSON.parse(r.text).mixesV;
+    for(let i=0;i<12;i++){ await new Promise(f=>setTimeout(f,250));
+      const k=(await (await fetch('/api/status',{cache:'no-store'})).json()).knob;
+      if(k.mixesV!==v){ drawLink(k); drawMix(k); return; } } }catch(e){}
+}
+async function live(){ try{ const k=(await (await fetch('/api/status',{cache:'no-store'})).json()).knob; drawLink(k); drawMix(k); }catch(e){} }
+async function save(data,what,after){
   const r=await post('/api/knob',data);
   if(!r.ok){ msg(r.text,false); return; }
-  show(JSON.parse(r.text)); msg(what+' saved.',true);
+  const k=JSON.parse(r.text); after?after(k):show(k); msg(what+' saved.',true);
 }
-function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value,aux:$('aux').value},'Soundboard settings'); }
-function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings'); }
-load();
+function saveLink(){ save({host:$('host').value.trim(),user:$('user').value.trim(),upw:$('upw').value},'Sign-in',k=>{ $('upw').value=''; $('upw').placeholder=k.upwSet?'Saved':'Not set'; drawLink(k); drawMix(k); }); }
+function saveAux(){ save({aux:$('aux').value},'Mix',k=>{ listKey=''; drawMix(k); $('aux').value=k.aux; }); }
+wuiEvery(live,2000);
+function saveKnob(){ save({max:$('max').value,bri:$('bri').value,off:$('off').checked?'1':'0',rev:$('rev').checked?'1':'0'},'Knob settings',
+  k=>{ $('max').value=k.max/10;$('bri').value=k.bri;$('off').checked=k.off;$('rev').checked=k.rev; }); }
+window.wuiPageLoad=load();   // the shared cards load after the dial's own settings
 </script></body></html>)rawliteral";

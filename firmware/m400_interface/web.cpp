@@ -21,6 +21,16 @@
 
 namespace web {
 
+// Gzipped pages (scripts/build.sh makes pages_gz.h from this build's pages, as listed
+// in gz_pages.txt). Without it, or if a copy doesn't match its page, the plain page goes out.
+#if __has_include("pages_gz.h")
+#include "pages_gz.h"
+#define SEND_PAGE(r, NAME)       webui::sendGzip(r, "text/html", NAME, NAME##_GZ, false)
+#define SEND_FILE(r, type, NAME) webui::sendGzip(r, type, NAME, NAME##_GZ, true)
+#else
+#define SEND_PAGE(r, NAME)       webui::sendPage(r, NAME)
+#define SEND_FILE(r, type, NAME) webui::sendProgmem(r, type, NAME, true)
+#endif
 using webui::sendProgmem;
 using webui::sendJson;
 using webui::sendResult;
@@ -39,6 +49,9 @@ void loop() { wsLoop(); }
 //   from the page:  "w:<aux>"            show this aux (0 = none)
 //                   "s:<in>,<aux>,<lvl>" set a send (tenths of a dB, or INF)
 //                   "m:<aux>,<lvl>"      set an aux master
+//                   "u:<aux>,0|1"        mute an aux master
+//                   "k:<in>,17,0|1"      mute a channel (main mix only)
+//                   <aux> 17 is the main mix: "sends" are the channel faders, the master MAIN L
 //                   "l:<on>,<polls>"     traffic log on/off, with polls or not
 //                   "r:<command>"        raw command for the test console
 //                   "n"                  read every name again
@@ -119,15 +132,15 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
     user = cl->user; }
   if (user >= 0) {                                       // a musician: only their auxes
     if (k == 'l' || k == 'r' || k == 'n') return;
-    int aux = k == 's' ? 0 : atoi(v);
-    if (k == 's') { int in = 0; sscanf(v, "%d,%d", &in, &aux); }
+    int aux = k == 's' || k == 'k' ? 0 : atoi(v);
+    if (k == 's' || k == 'k') { int in = 0; sscanf(v, "%d,%d", &in, &aux); }
     if (!(k == 'w' && aux == 0) && !users::allowed(user, aux)) {
       c->text("{\"t\":\"err\",\"msg\":\"That mix isn't one of yours.\"}");
       return;
     }
   }
   if (k == 'w') {
-    const int aux = constrain(atoi(v), 0, mixer::AUXES);
+    const int aux = constrain(atoi(v), 0, mixer::MAIN);
     const bool sends = !strstr(v, ",m");                 // "w:13,m": master and mute only (the dial)
     { std::lock_guard<std::mutex> lk(s_clMtx);
       if (Client *cl = clientFor(c->id(), false)) { cl->aux = aux; cl->auxVer = 0; } }
@@ -144,7 +157,10 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       mixer::setAuxMaster(aux, !strcmp(lv, "INF") ? mixer::LEVEL_INF : (int16_t)atoi(lv));
   } else if (k == 'u') {                                 // "u:aux,0|1" mute the aux master
     int aux = 0, m = 0;
-    if (sscanf(v, "%d,%d", &aux, &m) == 2) mixer::setAuxMute(aux, m != 0);
+    if (sscanf(v, "%d,%d", &aux, &m) == 2) mixer::setAuxMute(aux, m != 0);   // main too (a wall knob; the Mix page has no button for it)
+  } else if (k == 'k') {                                 // "k:in,<MAIN>,0|1" mute a channel (main mix page)
+    int in = 0, aux = 0, m = 0;
+    if (sscanf(v, "%d,%d,%d", &in, &aux, &m) == 3 && aux == mixer::MAIN) mixer::setChannelMute(in, m != 0);
   } else if (k == 'l') {
     std::lock_guard<std::mutex> lk(s_clMtx);
     if (Client *cl = clientFor(c->id(), false)) {
@@ -175,9 +191,9 @@ static void wsLoop() {
   const uint32_t freeNow = webui::memFree(), lowest = webui::memLowest();
   if (now - lastMemNote > 600000 || lowest + 16384 < lowestNoted) {
     lastMemNote = now; lowestNoted = lowest;
-    char b[112]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages",
+    char b[140]; snprintf(b, sizeof(b), "memory: %u KB free, lowest %u KB, biggest block %u KB, %u live pages, web task stack %u bytes spare",
                          (unsigned)(freeNow / 1024), (unsigned)(lowest / 1024),
-                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count());
+                         (unsigned)(webui::memBlock() / 1024), (unsigned)ws.count(), (unsigned)webui::webStackSpare());
     mixer::note(b);
   }
   if (!ws.count()) return;
@@ -202,7 +218,7 @@ static void wsLoop() {
   struct Out { uint32_t id; bool close; String msg; };
   std::vector<Out> out;
   String linkFull, linkShort, namesMsg;                       // built once per pass, when needed
-  String auxMsg[mixer::AUXES + 1];
+  String auxMsg[mixer::MAIN + 1];
   std::vector<String> notes;
   {
     std::lock_guard<std::mutex> lk(s_clMtx);
@@ -273,9 +289,9 @@ static void addMixerRoutes() {
   ws.onEvent(wsEvent);
   ws.handleHandshake([](AsyncWebServerRequest *r) { return auth::roleOf(r) != auth::Role::None; });
   webui::server().addHandler(&ws);
-  webui::server().on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/javascript", STRIPS_JS, true); });
-  webui::server().on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", DIAG_PAGE, false); });
-  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", SETTINGS_PAGE, false); });
+  webui::server().on("/strips.js", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_FILE(r, "text/javascript", STRIPS_JS); });
+  webui::server().on("/diag", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, DIAG_PAGE); });
+  webui::server().on("/settings", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, SETTINGS_PAGE); });
 
   webui::server().on("/api/mixer/settings", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::settingsJson()); });
   webui::server().on("/api/mixer/settings", HTTP_POST, [](AsyncWebServerRequest *r) {
@@ -294,7 +310,11 @@ static void addMixerRoutes() {
   webui::server().on("/api/mixer/ping", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::pingStart(intArg(r, "n", 20))); });
   webui::server().on("/api/mixer/sweep", HTTP_POST, [](AsyncWebServerRequest *r) { sendResult(r, mixer::sweepStart(intArg(r, "aux", 1))); });
   webui::server().on("/api/mixer/test", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::pingJson()); });
-  webui::server().on("/api/mixer/names", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, mixer::namesJson()); });
+  // ?v=<version the page has>: just {"same":1} when no name, channel list or scene changed.
+  webui::server().on("/api/mixer/names", HTTP_GET, [](AsyncWebServerRequest *r) {
+    if (r->hasParam("v") && (uint32_t)r->getParam("v")->value().toInt() == mixer::namesVersion()) { sendJson(r, "{\"same\":1}"); return; }
+    sendJson(r, mixer::namesJson());
+  });
   webui::server().on("/api/mixer/names", HTTP_POST, [](AsyncWebServerRequest *r) { mixer::refreshNames(); r->send(200, "text/plain", "ok"); });
   webui::server().on("/api/mixer/clear", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (formArg(r, "what") == "log") mixer::clearLog(); else mixer::clearStats();
@@ -367,27 +387,36 @@ static void addPhoneRoutes() {
     if (svg.isEmpty()) { r->send(400, "text/plain", "Too long for a QR code."); return; }
     r->send(200, "image/svg+xml", svg);
   });
-  webui::server().on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", CARD_PAGE, false); });
+  webui::server().on("/card", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, CARD_PAGE); });
 }
 
 static void addUsersPageRoutes() {
-  webui::server().on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { sendProgmem(r, "text/html", USERS_PAGE, false); });
+  webui::server().on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, USERS_PAGE); });
   // GET only, so it can't swallow the POST /api/users/... routes.
+  // ?v=<version the page has>: just {"same":1} when nothing changed. Otherwise sent a
+  // musician at a time, never as one big text.
   webui::server().on("/api/users", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, "{\"max\":" + String(users::MAX) + ",\"users\":" + users::listJson() + "}");
+    const uint32_t v = users::version();
+    if (r->hasParam("v") && (uint32_t)r->getParam("v")->value().toInt() == v) { sendJson(r, "{\"same\":1}"); return; }
+    webui::sendPieces(r, "application/json", [v](int i, String &out) {
+      if (i == 0) { out = "{\"max\":" + String(users::MAX) + ",\"v\":" + String(v) + ",\"users\":["; return true; }
+      if (i <= users::MAX) { users::listEntry(i - 1, false, out); return true; }
+      if (i == users::MAX + 1) { out = "]}"; return true; }
+      return false;
+    });
   });
 }
 
 // ---- musicians ----------------------------------------------------------------
 
-static uint16_t auxMaskArg(AsyncWebServerRequest *r) {   // "1,2,5" -> bits
+static uint32_t auxMaskArg(AsyncWebServerRequest *r) {   // "1,2,5,17" -> bits (17 = the main mix)
   String v = formArg(r, "aux");
-  uint16_t m = 0;
+  uint32_t m = 0;
   int i = 0;
   while (i < (int)v.length()) {
     int c = v.indexOf(',', i); if (c < 0) c = v.length();
     int a = v.substring(i, c).toInt();
-    if (a >= 1 && a <= mixer::AUXES) m |= 1 << (a - 1);
+    if (a >= 1 && a <= mixer::MAIN) m |= 1UL << (a - 1);
     i = c + 1;
   }
   return m;
@@ -493,10 +522,14 @@ void appMe(String &j, const auth::Who &who) {
 
 // The soundboard's part of the backup: the mixer link and channel list, and the
 // musicians (with their scrambled passwords only when secrets are included).
-void appBackup(String &j, bool secrets) {
-  j += ",\"mixer\":" + mixer::settingsJson();
-  j += ",\"users\":" + users::listJson(secrets);
-  j += ",\"schedule\":" + schedule::json();
+// The backup in pieces: mixer settings, the schedule, then the musicians one at a time.
+bool appBackupPiece(int i, String &j, bool secrets) {
+  if (i == 0) { j = ",\"mixer\":" + mixer::settingsJson(); return true; }
+  if (i == 1) { j = ",\"schedule\":" + schedule::json(); return true; }
+  if (i == 2) { j = ",\"users\":["; return true; }
+  if (i < 3 + users::MAX) { users::listEntry(i - 3, secrets, j); return true; }
+  if (i == 3 + users::MAX) { j = "]"; return true; }
+  return false;
 }
 
 // Signed out everywhere (-1) or one musician: close their open pages too.
@@ -505,7 +538,8 @@ void appSignedOut(int user) {
 }
 
 // The core's notes (e.g. which request a sudden memory drop came with) go in Diagnostics.
-void appNote(const String &line) { mixer::note(line.c_str()); }
+// The shared library's notes (Wi-Fi, updates, restarts, sign-ins, memory): already on serial.
+void appNote(const String &line) { mixer::note(line.c_str(), false); }
 
 }  // namespace webui
 
@@ -517,6 +551,7 @@ static void addScheduleRoutes() {
   webui::server().on("/api/schedule", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e;
     if (r->hasParam("tz", true)) e = schedule::setZone(formArg(r, "tz"));
+    if (e.isEmpty() && r->hasParam("pcs", true)) e = schedule::setPowerCycleSecs(formArg(r, "pcs").toInt());
     if (e.isEmpty() && r->hasParam("pu", true)) e = schedule::setPowerUpMutes((uint16_t)formArg(r, "pu").toInt());
     if (e.isEmpty() && r->hasParam("times", true)) e = schedule::setTimes(formArg(r, "times"));
     sendResult(r, e, schedule::json());
@@ -530,7 +565,7 @@ void begin() {
   addPhoneRoutes();
   addMixerRoutes();
   addUsersPageRoutes();
-  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { webui::sendPage(r, MIX_PAGE); });
+  webui::server().on("/", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, MIX_PAGE); });
 }
 
 }  // namespace web

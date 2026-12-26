@@ -11,7 +11,8 @@ namespace users {
 
 static_assert(MIX_CH == mixer::MAX_SHOWN, "saved mix holds one mix page");
 
-enum : uint8_t { F_USED = 1, F_ENABLED = 2, F_MUST_CHANGE = 4, F_TIP_OFF = 8 };   // TIP_OFF: home-screen banner dismissed
+enum : uint8_t { F_USED = 1, F_ENABLED = 2, F_MUST_CHANGE = 4, F_TIP_OFF = 8, F_MAIN = 16 };   // TIP_OFF: home-screen banner dismissed; MAIN: may open the main mix
+static constexpr uint32_t MAIN_BIT = 1UL << (mixer::MAIN - 1);   // in the mix masks below
 
 struct SavedMix {
   uint32_t at;              // unix time (0 = clock wasn't set)
@@ -139,12 +140,17 @@ uint16_t generation(int slot) { std::lock_guard<std::mutex> lk(mtx); return inUs
 
 String name(int slot)     { std::lock_guard<std::mutex> lk(mtx); return inUse(slot) ? String(s_u[slot].name) : String(); }
 bool mustChange(int slot) { std::lock_guard<std::mutex> lk(mtx); return inUse(slot) && (s_u[slot].flags & F_MUST_CHANGE); }
-uint16_t auxMask(int slot){ std::lock_guard<std::mutex> lk(mtx); return inUse(slot) ? s_u[slot].auxes : 0; }
+static uint32_t maskOf(const User &u) { return u.auxes | (u.flags & F_MAIN ? MAIN_BIT : 0); }
+static void setMask(User &u, uint32_t m) {
+  u.auxes = (uint16_t)m;
+  if (m & MAIN_BIT) u.flags |= F_MAIN; else u.flags &= ~F_MAIN;
+}
+uint32_t auxMask(int slot){ std::lock_guard<std::mutex> lk(mtx); return inUse(slot) ? maskOf(s_u[slot]) : 0; }
 
 bool allowed(int slot, int aux) {
   std::lock_guard<std::mutex> lk(mtx);
-  return inUse(slot) && aux >= 1 && aux <= mixer::AUXES && (s_u[slot].flags & F_ENABLED) &&
-         !(s_u[slot].flags & F_MUST_CHANGE) && (s_u[slot].auxes >> (aux - 1) & 1);
+  return inUse(slot) && aux >= 1 && aux <= mixer::MAIN && (s_u[slot].flags & F_ENABLED) &&
+         !(s_u[slot].flags & F_MUST_CHANGE) && (maskOf(s_u[slot]) >> (aux - 1) & 1);
 }
 
 String changePassword(int slot, const String &current, const String &next) {
@@ -168,6 +174,7 @@ String changePassword(int slot, const String &current, const String &next) {
 }
 
 String saveMix(int slot, int aux) {
+  if (aux == mixer::MAIN) return "The main mix isn't saved: Save and Recall are for monitor mixes.";
   if (!allowed(slot, aux)) return "That mix isn't one of yours.";
   const mixer::Settings st = mixer::settings();
   SavedMix m{};
@@ -188,6 +195,7 @@ String saveMix(int slot, int aux) {
 }
 
 String recallMix(int slot, int aux) {
+  if (aux == mixer::MAIN) return "Saved mixes can't be put on the main mix.";
   if (!allowed(slot, aux)) return "That mix isn't one of yours.";
   SavedMix m;
   {
@@ -196,14 +204,16 @@ String recallMix(int slot, int aux) {
     if (!m.aux) return "Nothing saved yet. Press Save first.";
     logf("%s recalled their mix onto AUX %d", s_u[slot].name, aux);
   }
+  // All of it or nothing: with too little room in the queue some changes would be dropped.
+  if (mixer::queueRoom() < m.n + 1) return "The mixer is busy: try Recall again in a moment.";
   for (int i = 0; i < m.n && i < MIX_CH; i++) mixer::setSend(m.ch[i], aux, m.lvl[i]);
   mixer::setAuxMaster(aux, m.master);
   return String();
 }
 
-static String auxList(uint16_t mask) {
+static String auxList(uint32_t mask) {   // main mix last, as mixer::MAIN
   String j = "[";
-  for (int a = 1; a <= mixer::AUXES; a++)
+  for (int a = 1; a <= mixer::MAIN; a++)
     if (mask >> (a - 1) & 1) { if (j.length() > 1) j += ","; j += String(a); }
   return j + "]";
 }
@@ -229,13 +239,13 @@ String meJson(int slot) {
   if (!inUse(slot)) return "{}";
   const User &u = s_u[slot];
   return "{\"name\":\"" + esc(u.name) + "\",\"mustChange\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") +
-         ",\"auxes\":" + auxList(u.auxes) + ",\"saved\":" + mixJson(u.mix) +
+         ",\"auxes\":" + auxList(maskOf(u)) + ",\"saved\":" + mixJson(u.mix) +
          ",\"tipOff\":" + String(u.flags & F_TIP_OFF ? "true" : "false") + "}";
 }
 
 // ---- admin ----------------------------------------------------------------------
 
-String add(const String &nameIn, uint16_t auxes, int &slotOut) {
+String add(const String &nameIn, uint32_t auxes, int &slotOut) {
   String n = nameIn; n.trim();
   String e = checkName(n);
   if (e.length()) return e;
@@ -250,7 +260,7 @@ String add(const String &nameIn, uint16_t auxes, int &slotOut) {
   s_u[slot].version = RECORD_VERSION;
   s_u[slot].flags = F_USED | F_ENABLED | F_MUST_CHANGE;
   s_u[slot].gen = gen;
-  s_u[slot].auxes = auxes;
+  setMask(s_u[slot], auxes);
   strlcpy(s_u[slot].name, n.c_str(), sizeof(s_u[slot].name));
   strlcpy(s_u[slot].hash, h.c_str(), sizeof(s_u[slot].hash));
   save(slot);
@@ -259,7 +269,7 @@ String add(const String &nameIn, uint16_t auxes, int &slotOut) {
   return String();
 }
 
-String update(int slot, const String &nameIn, bool enabled, uint16_t auxes) {
+String update(int slot, const String &nameIn, bool enabled, uint32_t auxes) {
   String n = nameIn; n.trim();
   String e = checkName(n);
   if (e.length()) return e;
@@ -270,7 +280,7 @@ String update(int slot, const String &nameIn, bool enabled, uint16_t auxes) {
   User &u = s_u[slot];
   const bool renamed = strcmp(u.name, n.c_str()) != 0, wasOn = u.flags & F_ENABLED;
   strlcpy(u.name, n.c_str(), sizeof(u.name));
-  u.auxes = auxes;
+  setMask(u, auxes);
   if (enabled) u.flags |= F_ENABLED; else u.flags &= ~F_ENABLED;
   if (renamed || (wasOn && !enabled)) u.gen++;  // signs them out
   save(slot);
@@ -317,20 +327,33 @@ void removeAll() {
   logf("all musicians deleted");
 }
 
+static String entryJson(int i, bool withHashes) {   // mtx held
+  const User &u = s_u[i];
+  String j = "{\"id\":" + String(i) + ",\"name\":\"" + esc(u.name) + "\",\"on\":" + String(u.flags & F_ENABLED ? "true" : "false") +
+             ",\"must\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") + ",\"aux\":" + auxList(maskOf(u)) +
+             ",\"mix\":" + mixJson(u.mix);
+  if (withHashes) j += ",\"hash\":\"" + String(u.hash) + "\"";
+  return j + "}";
+}
+
 String listJson(bool withHashes) {
   std::lock_guard<std::mutex> lk(mtx);
   String j = "[";
   for (int i = 0; i < MAX; i++) {
     if (!inUse(i)) continue;
-    const User &u = s_u[i];
     if (j.length() > 1) j += ",";
-    j += "{\"id\":" + String(i) + ",\"name\":\"" + esc(u.name) + "\",\"on\":" + String(u.flags & F_ENABLED ? "true" : "false") +
-         ",\"must\":" + String(u.flags & F_MUST_CHANGE ? "true" : "false") + ",\"aux\":" + auxList(u.auxes) +
-         ",\"mix\":" + mixJson(u.mix);
-    if (withHashes) j += ",\"hash\":\"" + String(u.hash) + "\"";
-    j += "}";
+    j += entryJson(i, withHashes);
   }
   return j + "]";
+}
+
+bool listEntry(int slot, bool withHashes, String &out) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (slot < 0 || slot >= MAX || !inUse(slot)) return false;
+  bool first = true;
+  for (int i = 0; i < slot; i++) if (inUse(i)) { first = false; break; }
+  out = (first ? "" : ",") + entryJson(slot, withHashes);
+  return true;
 }
 
 String namesJson() {
@@ -371,7 +394,7 @@ static String parseMix(const String &s, SavedMix &m) {
   return String();
 }
 
-String import(const String &nameIn, bool enabled, uint16_t auxes, bool must, const String &hash, const String &mix) {
+String import(const String &nameIn, bool enabled, uint32_t auxes, bool must, const String &hash, const String &mix) {
   String n = nameIn; n.trim();
   String e = checkName(n);
   if (e.length()) return n + ": " + e;

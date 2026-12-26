@@ -39,7 +39,7 @@
     if(!r.ok) throw r.text;
     if(b.schedule){
       const s=b.schedule;
-      r=await post('/api/schedule',{tz:s.tz,pu:s.powerUp,times:s.times.map(t=>[t.days,t.minute,t.auxes].join(',')).join(';')});
+      r=await post('/api/schedule',{tz:s.tz,pu:s.powerUp,...(s.cycle?{pcs:s.cycle}:{}),times:s.times.map(t=>[t.days,t.minute,t.auxes].join(',')).join(';')});
       if(!r.ok) throw r.text;
     }
     if(b.users){

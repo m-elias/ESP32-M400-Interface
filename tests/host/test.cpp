@@ -70,6 +70,36 @@ int main() {
   run(3000);
   CHECK(has(mixer::auxJson(3), "\"mu\":0"), "unmuted");
 
+  // ---- the main mix: channel faders, channel mutes and MAIN L ----
+  mixer::watch(8, mixer::MAIN);
+  run(4000);
+  known = 0;
+  for (int i = 1; i <= 24; i++) known += mixer::send(i, mixer::MAIN) != mixer::LEVEL_UNKNOWN;
+  CHECK(known == 24, "main: %d of 24 channel faders known", known);
+  CHECK(mixer::auxMaster(mixer::MAIN) == 0 && mixer::channelMute(5) == 0, "main: MAIN L 0 dB, CH5 on");
+  CHECK(has(mixer::auxJson(mixer::MAIN), "\"cm\":[0,"), "main json has channel mutes: %s", mixer::auxJson(mixer::MAIN).c_str());
+  CHECK(!has(mixer::auxJson(3), "\"cm\""), "aux json has no channel mutes");
+  mixer::setSend(5, mixer::MAIN, -88);
+  mixer::setChannelMute(6, true);
+  mixer::setAuxMaster(mixer::MAIN, -20);
+  run(4000);
+  CHECK(has(mixer::logText(), "FDC:I5,-8.8") && has(mixer::logText(), "MUC:I6,1") && has(mixer::logText(), "FDC:MAL,-2.0"),
+        "main: FDC / MUC / MAL sent");
+  CHECK(mixer::send(5, mixer::MAIN) == -88 && mixer::channelMute(6) == 1 && mixer::auxMaster(mixer::MAIN) == -20,
+        "main: values stay after polls (%d, %d, %d)", mixer::send(5, mixer::MAIN), mixer::channelMute(6), mixer::auxMaster(mixer::MAIN));
+  CHECK(mixer::send(5, 3) != -88, "main: aux sends untouched");
+  mixer::setChannelMute(6, false);
+  run(2000);
+  mixer::unwatch(8);
+  // a wall knob on the main mix: MAIN L and its mute only
+  mixer::watch(9, mixer::MAIN, false);
+  mixer::setAuxMute(mixer::MAIN, true);
+  run(3000);
+  CHECK(has(mixer::logText(), "MUC:MAL,1") && has(mixer::auxJson(mixer::MAIN), "\"mu\":1"), "main: MAIN L muted");
+  mixer::setAuxMute(mixer::MAIN, false);
+  run(3000);
+  mixer::unwatch(9);
+
   // ---- a fast fader drag: only the newest value matters, queue never overflows ----
   for (int k = 0; k < 300; k++) { mixer::setSend(2, 3, -400 + k); g_now++; if (k % 3 == 0) mixer::loop(); }
   run(1500);
@@ -149,6 +179,12 @@ int main() {
   CHECK(!users::changePassword(sam, "", "SAM").isEmpty(), "not the name");
   CHECK(users::changePassword(sam, "", "drum5").isEmpty(), "first change needs no current password");
   CHECK(!users::mustChange(sam) && users::allowed(sam, 3) && !users::allowed(sam, 4), "AUX 3 only");
+  CHECK(!users::allowed(sam, mixer::MAIN), "no main mix without the tick");
+  CHECK(users::update(sam, "Sam", true, (1 << 2) | (1UL << (mixer::MAIN - 1))).isEmpty() && users::allowed(sam, mixer::MAIN) &&
+        users::allowed(sam, 3), "main ticked");
+  CHECK(has(users::meJson(sam), "\"auxes\":[3,17]"), "main in their mixes: %s", users::meJson(sam).c_str());
+  CHECK(!users::saveMix(sam, mixer::MAIN).isEmpty() && !users::recallMix(sam, mixer::MAIN).isEmpty(), "no save / recall on main");
+  CHECK(users::update(sam, "Sam", true, 1 << 2).isEmpty() && !users::allowed(sam, mixer::MAIN), "main taken away");
   CHECK(!users::changePassword(sam, "nope", "drum6").isEmpty(), "later changes need the current one");
   CHECK(users::check("Sam", "drum5", who).isEmpty(), "new password works");
 
@@ -166,6 +202,12 @@ int main() {
   run(1500);
   CHECK(mixer::send(2, 4) == -77, "recalled level on AUX 4: %d", mixer::send(2, 4));
   CHECK(mixer::auxMaster(4) == mixer::auxMaster(3), "recalled master");
+  // a full queue: Recall says busy instead of dropping part of the mix
+  for (int a = 5; a <= 7; a++) for (int i = 1; i <= 24; i++) mixer::setSend(i, a, -100);   // 72 changes, more than fit
+  CHECK(mixer::queueRoom() < 25 && has(users::recallMix(sam, 4), "busy"), "recall refused while the queue is full (room %d)", mixer::queueRoom());
+  run(8000);
+  CHECK(mixer::queueRoom() >= 60 && users::recallMix(sam, 4).isEmpty(), "recall fine once it has drained (room %d)", mixer::queueRoom());
+  run(1500);
 
   // Admin changes end sign-ins: generation bumps.
   uint16_t g = users::generation(sam);
@@ -199,6 +241,7 @@ int main() {
   run(5);
   Serial2.out.clear();
   // A stand-in mixer on the wire: answers each command after 3 ms
+  static std::string nameOnMixer = "TEST  ";
   auto answer = [](uint32_t ms) {
     for (uint32_t k = 0; k < ms; k++) {
       run(1);
@@ -207,7 +250,7 @@ int main() {
       std::string body = Serial2.out.substr(s + 1, e - s - 1);
       Serial2.out.erase(0, e + 1);
       run(3);
-      if (body.rfind("CNQ:", 0) == 0) Serial2.feed("\x02" "CNS:" + body.substr(4) + ",\"TEST  \";");
+      if (body.rfind("CNQ:", 0) == 0) Serial2.feed("\x02" "CNS:" + body.substr(4) + ",\"" + nameOnMixer + "\";");
       else if (body == "VRQ") Serial2.feed("\x02VRS:1.000,1.000,1.000;");
       else if (body == "SCQ") Serial2.feed("\x02" "ERR:5;");
       else if (body.size() > 2 && body[2] == 'Q') Serial2.feed("\x02" "ERR:5;");
@@ -235,6 +278,10 @@ int main() {
   run(3000);                            // never answered
   st = mixer::statusJson();
   CHECK(has(st, "\"state\":\"noreply\""), "no reply: %s", st.c_str());
+  // switched on again (e.g. the soundboard started while the M-400 was off): every name read again
+  nameOnMixer = "LATER ";
+  answer(5000);
+  CHECK(mixer::inputName(5) == "LATER" && mixer::auxName(13) == "LATER", "names read again when it answers: %s", mixer::inputName(5).c_str());
 
   printf("%d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

@@ -50,6 +50,7 @@ static uint8_t s_shownBri = 255;
 // A firmware upload is running (set from the web server's task; the loop shows it).
 static volatile bool s_updating = false;
 namespace webui { void appUpdating(bool on) { s_updating = on; } }
+namespace webui { void appBeforeRestart() { hw::stopScreen(); } }
 
 static void setBacklight(uint8_t pct) {
   if (pct != s_shownBri) { hw::backlight(pct); s_shownBri = pct; }
@@ -80,9 +81,15 @@ static void infoRows(ui::View &v, const soundboard::Status &st) {
   row(5, "Firmware", FW_VERSION);
 }
 
-static void upperName(char *out, size_t n) {
-  strlcpy(out, S.user.c_str(), n);
-  for (char *p = out; *p; p++) *p = toupper(*p);
+// The mix's label for the screen: the M-400's name for it under its number, or just
+// the number when it has no name (or the name is only the number again, "AUX13").
+static void mixLabel(ui::View &v) {
+  const String num = S.aux == 17 ? String("MAIN") : "AUX " + String(S.aux);
+  String name = soundboard::auxName(S.aux); name.trim();
+  String plain = name; plain.replace(" ", ""); plain.toUpperCase();
+  String plainNum = num; plainNum.replace(" ", "");
+  if (S.aux == 17 || !name.length() || plain == plainNum) { strlcpy(v.label, num.c_str(), sizeof(v.label)); v.tag[0] = 0; }
+  else { strlcpy(v.label, name.c_str(), sizeof(v.label)); strlcpy(v.tag, num.c_str(), sizeof(v.tag)); }
 }
 
 // Forgotten admin password: hold the push while the knob starts and keep holding 10 s.
@@ -218,7 +225,7 @@ void loop() {
   // ---- what to show ----
   ui::View v;
   memset(&v, 0, sizeof(v));
-  upperName(v.label, sizeof(v.label));
+  mixLabel(v);
   const soundboard::Status cur = soundboard::status();             // includes the change just made
   if (s_mode == Mode::Info) {
     v.screen = ui::Screen::Info;
@@ -245,10 +252,10 @@ void loop() {
       snprintf(v.line1, sizeof(v.line1), "Joining %s", net::savedSsid().c_str());
     } else if (cur.conn == soundboard::Conn::Finding) {
       strlcpy(v.title, "Connecting", sizeof(v.title));
-      snprintf(v.line1, sizeof(v.line1), "to %s", S.host.c_str());
+      { String h, u, pw; settings::linkCopy(h, u, pw); snprintf(v.line1, sizeof(v.line1), "to %s", h.c_str()); }
     } else {
       strlcpy(v.title, soundboard::connText(cur.conn), sizeof(v.title));
-      strlcpy(v.line1, cur.msg[0] ? cur.msg : S.host.c_str(), sizeof(v.line1));
+      { String h, u, pw; settings::linkCopy(h, u, pw); strlcpy(v.line1, cur.msg[0] ? cur.msg : h.c_str(), sizeof(v.line1)); }
       snprintf(v.line2, sizeof(v.line2), "Settings: %s.local", net::hostname().c_str());
     }
   }

@@ -35,9 +35,33 @@ NAME="$(basename "$SKETCH_DIR")"
 TMP="$ROOT/build/tmp-$NAME-$BOARD"
 mkdir -p "$ROOT/build" "$TMP"
 
+# The sketch's own pages, gzipped from the text this build makes (version and board
+# included): about a fifth of the bytes, so a page load holds far less memory. The list
+# is the sketch's gz_pages.txt; pages_gz.h isn't kept in git, and without it (or if a
+# copy doesn't match its page) the plain page goes out.
+if [ -f "$SKETCH_DIR/gz_pages.txt" ]; then
+  PAGES="$TMP/pages"; mkdir -p "$PAGES/out"
+  {
+    echo '#include <cstdio>'
+    grep -v '^#' "$SKETCH_DIR/gz_pages.txt" | awk 'NF==2 {print $1}' | sort -u | sed 's/.*/#include "&"/'
+    echo 'static void put(const char *n, const char *s) { char p[96]; snprintf(p, sizeof p, "out/%s", n); FILE *f = fopen(p, "w"); fputs(s, f); fclose(f); }'
+    echo 'int main() {'
+    grep -v '^#' "$SKETCH_DIR/gz_pages.txt" | awk 'NF==2 {printf "  put(\"%s\", %s);\n", $2, $2}'
+    echo '}'
+  } > "$PAGES/dump.cpp"
+  g++ -std=c++17 -I"$ROOT/tools/preview/stub" -I"$ROOT/tests/host/stub" -I"$SKETCH_DIR" -I"$SKETCH_DIR/src/webui" \
+    -DFW_VERSION="\"$VERSION\"" $BOARD_FLAG ${EXTRA_FLAGS:-} -o "$PAGES/dump" "$PAGES/dump.cpp"
+  (cd "$PAGES" && ./dump)
+  ARGS=""
+  for n in $(grep -v '^#' "$SKETCH_DIR/gz_pages.txt" | awk 'NF==2 {print $2}'); do ARGS="$ARGS $n=$PAGES/out/$n"; done
+  python3 "$SKETCH_DIR/src/webui/tools/gzip_assets.py" --include "src/webui/webui.h" --out "$SKETCH_DIR/pages_gz.h" $ARGS
+fi
+
+# --wrap=esp_wifi_init: lets the shared library cap Wi-Fi's buffers on boards without PSRAM (WEBUI_WIFI_BUFS).
 arduino-cli compile \
   --fqbn "$FQBN" \
-  --build-property "compiler.cpp.extra_flags=-DFW_VERSION=\"$VERSION\" $BOARD_FLAG ${EXTRA_FLAGS:-}" \
+  --build-property "compiler.cpp.extra_flags=-DFW_VERSION=\"$VERSION\" -DWEBUI_WRAP_WIFI_INIT $BOARD_FLAG ${EXTRA_FLAGS:-}" \
+  --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
   --output-dir "$TMP" \
   "$SKETCH_DIR"
 

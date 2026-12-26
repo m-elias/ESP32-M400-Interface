@@ -15,6 +15,7 @@ namespace mixer {
 
 constexpr int     INPUTS    = 48;
 constexpr int     AUXES     = 16;
+constexpr int     MAIN      = AUXES + 1; // the main (FOH) mix: channel faders, channel mutes, MAIN L master
 constexpr int     MAX_SHOWN = 24;        // input faders on a mix page
 constexpr int16_t LEVEL_INF = -32768;
 constexpr int16_t LEVEL_MIN = -800;
@@ -45,11 +46,15 @@ String setSim(uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, uint16_t act
 String shownText();                      // the list in short form, e.g. "1-8,11-18"
 
 // ---- the mixer's state, as last read ---------------------------------------
+// "aux" here and below is a mix number: 1-16 an aux, MAIN the main mix (where a "send"
+// is the channel's own fader and the master is MAIN L, stereo-linked with R).
 int16_t send(int in, int aux);           // LEVEL_INF, a level, or LEVEL_UNKNOWN
 int16_t auxMaster(int aux);
 constexpr int16_t LEVEL_UNKNOWN = -32767; // not read yet
 String  inputName(int in);               // trimmed; "" if not read yet
 String  auxName(int aux);
+int     queueRoom();                     // changes that still fit in the queue
+int     channelMute(int in);             // -1 not read, 0 on, 1 muted (the channel itself: main mix)
 uint32_t auxVersion(int aux);            // changes whenever that aux's levels change
 uint32_t namesVersion();
 
@@ -57,9 +62,10 @@ uint32_t namesVersion();
 void setSend(int in, int aux, int16_t level);
 void setAuxMaster(int aux, int16_t level);
 void setAuxMute(int aux, bool muted);     // the aux master's mute (MUC)
+void setChannelMute(int in, bool muted);  // a channel's own mute (main mix page)
 bool answering();                         // the M-400 (or the simulator) is answering now
 int scene();                              // scene recalled: -2 not read yet, -1 none since power-up
-void note(const char *text);              // a line in the Diagnostics log (and serial)
+void note(const char *text, bool serial = true);   // a line in the Diagnostics log (and serial)
 // A page showing an aux: polled while at least one viewer has it open.
 void watch(int viewer, int aux, bool sends = true);   // aux 0 = none; sends false = master and mute only
 void unwatch(int viewer);
@@ -80,6 +86,7 @@ String stateJson();                       // just sim and state (pages of musici
 String settingsJson();
 String namesJson();                      // {"in":[...],"aux":[...],"shown":[...]}
 String auxJson(int aux);                 // {"a":n,"m":lvl,"mu":-1|0|1,"s":[lvl per shown input]}
+                                         // main mix also "cm":[-1|0|1 per shown input]
 // Traffic log entries after `since` (sequence number), oldest first.
 String logJson(uint32_t since, bool withPolls, uint32_t &lastOut);
 uint32_t logSeq();

@@ -22,6 +22,8 @@ void loop();
 
 String json();                                           // settings + clock, for the Settings page
 String setPowerUpMutes(uint16_t auxes);
+// Seconds without an answer that count as a power cycle (5 s to 6 h, default 30).
+String setPowerCycleSecs(long secs);
 String setTimes(const String &list);   // "days,minute,auxes;..." (numbers), up to MAX_TIMES
 String setZone(const String &posixTz);
 
