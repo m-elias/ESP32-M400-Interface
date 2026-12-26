@@ -880,8 +880,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   <div class="card" id="sched" style="scroll-margin-top:110px">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mute at M-400 power-up</h2>
-    <p class="hint">These auxes are muted every time the M-400 powers up. Turning the soundboard off and on doesn't mute anything while the M-400 stays on.</p>
+    <p class="hint">These auxes are muted every time the M-400 powers up: it answers again after at least 30 s without an answer. A shorter gap (a bumped cable) and turning the soundboard off and on while the M-400 stays on don't mute anything.</p>
     <div class="auxgrid" id="puAux"></div>
+    <p class="hint" id="puLast" hidden></p>
     <button class="touch-button" id="puSave" data-dirty="own" style="display:block;margin:10px auto 0" onclick="savePu()" disabled>Save power-up mutes</button>
   </div>
   <div class="card">
@@ -1022,6 +1023,7 @@ async function loadSched(){
     const s=await (await fetch('/api/schedule')).json();
     $('tz').value=s.tz; saved=s.times; puSaved=s.powerUp;
     $('puAux').outerHTML=schGrid('puAux',s.powerUp,'puCheck()'); puCheck();
+    $('puLast').hidden=!s.last; $('puLast').textContent=s.last?'Last time: '+s.last+'.':'';
     rows=saved.map((t,i)=>({saved:i})); drawTimes(saved);
     showClock(s);
   }catch(e){}

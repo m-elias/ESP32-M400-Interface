@@ -74,6 +74,7 @@ API = {
                 "other": {"label": "app1", "size": 1966080, "hasImage": True, "version": "v0.1.0",
                           "built": "Dec 8 2026 18:00:00", "state": "valid"}},
     "/api/schedule": {"tz": "CST6CDT,M3.2.0,M11.1.0", "clock": "Sun 9:58 AM", "powerUp": 4096,
+                      "last": "Fri Dec 25 11:40: the M-400 powered up after 75 s off: muted AUX 13",
                       "times": [{"days": 1, "minute": 585, "auxes": 4096}]},
     "/api/scan": {"networks": [{"ssid": "example-wifi", "rssi": -59, "ch": 11, "aps": 2, "open": False}]},
 }
