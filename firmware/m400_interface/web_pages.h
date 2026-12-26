@@ -883,8 +883,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <p class="hint">These auxes are muted every time the M-400 powers up: it answers again after at least the time below without an answer. A shorter gap (a bumped cable) and turning the soundboard off and on while the M-400 stays on don't mute anything.</p>
     <div class="auxgrid" id="puAux"></div>
     <div class="form-group"><label for="puSecs">Counts as a power-up after (seconds without an answer)</label>
-      <input type="number" id="puSecs" min="5" max="600" step="1" inputmode="numeric" oninput="puCheck()">
-      <p class="hint">A power cycle is the time it's off plus its own start-up. 30 is a safe value; lower it only to test.</p></div>
+      <input type="number" id="puSecs" min="5" max="21600" step="1" inputmode="numeric" oninput="puCheck()">
+      <p class="hint"><b id="puSecsAs"></b> A power cycle is the time it's off plus its own start-up. 30 is the shortest safe value; up to 21600 (6 hours), e.g. to mute only after it was off overnight.</p></div>
     <p class="hint" id="puLast" hidden></p>
     <button class="touch-button" id="puSave" data-dirty="own" style="display:block;margin:10px auto 0" onclick="savePu()" disabled>Save power-up mutes</button>
   </div>
@@ -955,10 +955,11 @@ const schMask=box=>[...box.querySelectorAll('input:checked')].reduce((m,i)=>m|(1
 const same=(a,b)=>a&&b&&a.days==b.days&&a.minute==b.minute&&a.auxes==b.auxes;
 // power-up mutes
 let pcsSaved=30;
-function puCheck(){ const d=schMask($('puAux'))!=puSaved||+$('puSecs').value!=pcsSaved; $('puSave').disabled=!d; }
+function puCheck(){ const v=+$('puSecs').value, h=Math.floor(v/3600), m=Math.round(v%3600/60); $('puSecsAs').textContent=v>=60?'= '+[h?h+' h':'',m?m+' min':''].filter(Boolean).join(' ')+'.':'';
+  const d=schMask($('puAux'))!=puSaved||v!=pcsSaved; $('puSave').disabled=!d; }
 async function savePu(){
   const pu=schMask($('puAux')), pcs=+$('puSecs').value;
-  if(!(pcs>=5&&pcs<=600)){ msg('Power-up time: 5 to 600 seconds.',false); return; }
+  if(!(pcs>=5&&pcs<=21600)){ msg('Power-up time: 5 to 21600 seconds (6 hours).',false); return; }
   const r=await post('/api/schedule',{pu,pcs});
   if(!r.ok){msg(r.text,false);return;}
   puSaved=pu; pcsSaved=pcs; puCheck(); showClock(JSON.parse(r.text)); msg('Power-up mutes saved.',true);

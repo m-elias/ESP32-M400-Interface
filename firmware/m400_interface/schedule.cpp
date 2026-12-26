@@ -17,6 +17,7 @@ static constexpr uint32_t OFF_FOR_MS = 10000;
 // power cycle (off time plus its start-up); not needed when the soundboard itself just
 // started and hasn't heard it yet (both switched on together).
 static constexpr int DEFAULT_CYCLE_S = 30;           // silence that counts as a power cycle (setting)
+static constexpr int MAX_CYCLE_S = 6 * 3600;        // up to 6 hours (e.g. only after a night off)
 static int      s_cycleS = DEFAULT_CYCLE_S;
 static constexpr uint32_t MUTE_DELAY_MS = 2000;      // after the first answer, then mute
 static constexpr const char *DEFAULT_TZ = "CST6CDT,M3.2.0,M11.1.0";   // Central
@@ -71,7 +72,7 @@ void begin() {
   s_tz = prefs.getString("tz", DEFAULT_TZ);
   s_last = prefs.getString("last", "");
   s_cycleS = prefs.getInt("pcs", DEFAULT_CYCLE_S);
-  if (s_cycleS < 5 || s_cycleS > 600) s_cycleS = DEFAULT_CYCLE_S;
+  if (s_cycleS < 5 || s_cycleS > MAX_CYCLE_S) s_cycleS = DEFAULT_CYCLE_S;
   for (int &k : s_firedKey) k = -1;
   configTzTime(s_tz.c_str(), "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   s_quietSince = millis();
@@ -159,7 +160,7 @@ String json() {
 }
 
 String setPowerCycleSecs(long secs) {
-  if (secs < 5 || secs > 600) return "Power cycle: 5 to 600 seconds.";
+  if (secs < 5 || secs > MAX_CYCLE_S) return "Power cycle: 5 seconds to 6 hours (21600 s).";
   std::lock_guard<std::recursive_mutex> lk(s_mtx);
   s_cycleS = (int)secs;
   prefs.putInt("pcs", s_cycleS);
