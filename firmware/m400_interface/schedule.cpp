@@ -3,6 +3,7 @@
 #include "schedule.h"
 #include "mixer.h"
 #include <Preferences.h>
+#include <algorithm>
 #include <mutex>
 #include <time.h>
 
@@ -15,7 +16,8 @@ static constexpr uint32_t OFF_FOR_MS = 10000;
 // A silence after the M-400 had been answering must be at least this long to count as a
 // power cycle (off time plus its start-up); not needed when the soundboard itself just
 // started and hasn't heard it yet (both switched on together).
-static constexpr uint32_t POWER_CYCLE_MS = 30000;    // silence that counts as a power cycle
+static constexpr int DEFAULT_CYCLE_S = 30;           // silence that counts as a power cycle (setting)
+static int      s_cycleS = DEFAULT_CYCLE_S;
 static constexpr uint32_t MUTE_DELAY_MS = 2000;      // after the first answer, then mute
 static constexpr const char *DEFAULT_TZ = "CST6CDT,M3.2.0,M11.1.0";   // Central
 
@@ -68,6 +70,8 @@ void begin() {
   prefs.getBytes("times", s_times, sizeof(s_times));
   s_tz = prefs.getString("tz", DEFAULT_TZ);
   s_last = prefs.getString("last", "");
+  s_cycleS = prefs.getInt("pcs", DEFAULT_CYCLE_S);
+  if (s_cycleS < 5 || s_cycleS > 600) s_cycleS = DEFAULT_CYCLE_S;
   for (int &k : s_firedKey) k = -1;
   configTzTime(s_tz.c_str(), "pool.ntp.org", "time.google.com", "time.cloudflare.com");
   s_quietSince = millis();
@@ -88,7 +92,7 @@ void loop() {
   if (!ans) {
     if (s_wasAnswering) { s_quietSince = now; s_quietAfterHeard = s_heardIt; }
     s_muteAt = 0;
-  } else if (!s_wasAnswering && now - s_quietSince >= OFF_FOR_MS) {
+  } else if (!s_wasAnswering && now - s_quietSince >= std::min<uint32_t>(OFF_FOR_MS, s_cycleS * 1000u)) {
     s_muteAt = (now + MUTE_DELAY_MS) | 1;   // a moment for the link to settle
     s_silentMs = now - s_quietSince;
   }
@@ -96,7 +100,7 @@ void loop() {
   s_wasAnswering = ans;
   if (s_muteAt && (int32_t)(now - s_muteAt) >= 0) {
     s_muteAt = 0;
-    const bool powerUp = !s_quietAfterHeard || s_silentMs >= POWER_CYCLE_MS;
+    const bool powerUp = !s_quietAfterHeard || s_silentMs >= s_cycleS * 1000u;
     const unsigned secs = (unsigned)(s_silentMs / 1000);
     char what[96];
     if (!powerUp) snprintf(what, sizeof(what), "answered again after %u s, too short for a power-up: nothing muted", secs);
@@ -136,7 +140,7 @@ void loop() {
 String json() {
   std::lock_guard<std::recursive_mutex> lk(s_mtx);
   String last = s_last; last.replace("\\", "/"); last.replace("\"", "'");
-  String j = "{\"powerUp\":" + String(s_powerUp) + ",\"last\":\"" + last + "\",\"tz\":\"" + s_tz + "\",\"times\":[";
+  String j = "{\"powerUp\":" + String(s_powerUp) + ",\"cycle\":" + String(s_cycleS) + ",\"last\":\"" + last + "\",\"tz\":\"" + s_tz + "\",\"times\":[";
   bool first = true;
   for (const Unmute &u : s_times) {
     if (!u.days) continue;
@@ -152,6 +156,14 @@ String json() {
     j += "],\"clock\":null}";
   }
   return j;
+}
+
+String setPowerCycleSecs(long secs) {
+  if (secs < 5 || secs > 600) return "Power cycle: 5 to 600 seconds.";
+  std::lock_guard<std::recursive_mutex> lk(s_mtx);
+  s_cycleS = (int)secs;
+  prefs.putInt("pcs", s_cycleS);
+  return "";
 }
 
 String setPowerUpMutes(uint16_t auxes) {

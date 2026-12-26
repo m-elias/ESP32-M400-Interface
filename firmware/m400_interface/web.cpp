@@ -551,6 +551,7 @@ static void addScheduleRoutes() {
   webui::server().on("/api/schedule", HTTP_POST, [](AsyncWebServerRequest *r) {
     String e;
     if (r->hasParam("tz", true)) e = schedule::setZone(formArg(r, "tz"));
+    if (e.isEmpty() && r->hasParam("pcs", true)) e = schedule::setPowerCycleSecs(formArg(r, "pcs").toInt());
     if (e.isEmpty() && r->hasParam("pu", true)) e = schedule::setPowerUpMutes((uint16_t)formArg(r, "pu").toInt());
     if (e.isEmpty() && r->hasParam("times", true)) e = schedule::setTimes(formArg(r, "times"));
     sendResult(r, e, schedule::json());
