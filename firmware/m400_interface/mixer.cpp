@@ -26,6 +26,7 @@ static constexpr uint32_t SCENE_CHECK_MS = 3000;   // look for scene recalls thi
 static constexpr uint32_t KEEPALIVE_MS   = 5000;   // nobody watching: a VRQ this often
 static constexpr uint32_t AFTER_TIMEOUT_MS = 40;   // let a late reply arrive and be dropped
 static constexpr int      NO_REPLY_AFTER = 3;      // timeouts in a row = "no reply"
+static uint32_t s_stoppedAt = 0;                   // when it stopped answering (for the log)
 
 static const uint8_t STX = 0x02, ACK = 0x06, XON = 0x11, XOFF = 0x13;
 
@@ -466,6 +467,12 @@ static void finish(bool ok) {                 // mtx held: command done
     if (s_st.timeoutsInRow >= NO_REPLY_AFTER) {  // answering again (e.g. just switched on): the scene
       s_lastSceneCheck = millis() - SCENE_CHECK_MS - 1;   // straight away, and every name again
       s_namesDue = ~0ULL;                                 // (those asked while it was off got no answer)
+      const uint32_t off = (millis() - s_stoppedAt) / 1000;
+      char t[62];
+      if (off >= 3600) snprintf(t, sizeof(t), "the M-400 is answering again after %lu h %lu min", (unsigned long)(off / 3600), (unsigned long)(off % 3600 / 60));
+      else if (off >= 60) snprintf(t, sizeof(t), "the M-400 is answering again after %lu min %lu s", (unsigned long)(off / 60), (unsigned long)(off % 60));
+      else snprintf(t, sizeof(t), "the M-400 is answering again after %lu s", (unsigned long)off);
+      logAdd(2, false, 0, t);
     }
     s_st.lastOkMs = millis(); s_st.timeoutsInRow = 0;
   } else s_st.failed++;
@@ -611,10 +618,17 @@ void loop() {
 
   if (s_busy && now - s_sentAt > S.timeoutMs) {
     s_st.timeouts++; s_st.timeoutsInRow++;
-    char t[62]; snprintf(t, sizeof(t), "no reply to %s after %u ms", s_cur.body, S.timeoutMs);
-    logAdd(3, false, S.timeoutMs, t);
+    // Once it has stopped answering (switched off), the log stays quiet until it answers
+    // again: a line every few seconds would push everything else out of the 80 lines.
+    // Changes from a page that get no answer are still shown.
+    if (s_st.timeoutsInRow <= NO_REPLY_AFTER || s_cur.src == SrcUser) {
+      char t[62]; snprintf(t, sizeof(t), "no reply to %s after %u ms", s_cur.body, S.timeoutMs);
+      logAdd(3, false, S.timeoutMs, t);
+    }
     if (s_st.timeoutsInRow == NO_REPLY_AFTER) {
       logf("the mixer has stopped answering");
+      logAdd(3, false, 0, "the M-400 stopped answering: quiet until it answers again");
+      s_stoppedAt = now;
       s_scene = -2;                             // read it again when it answers (power-up check)
     }
     s_quietUntil = now + AFTER_TIMEOUT_MS;

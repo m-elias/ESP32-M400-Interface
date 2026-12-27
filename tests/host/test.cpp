@@ -157,6 +157,18 @@ int main() {
   run(500);
   CHECK(has(mixer::logText(), "ERR:0"), "ERR:0 for XYZ");
 
+  // ---- M-400 switched off: a few "no reply" lines, then quiet until it answers ----
+  CHECK(mixer::setSim(3, 100, 0, 0).isEmpty(), "sim drops everything");
+  run(30000);
+  {
+    const String lt = mixer::logText();
+    int n = 0; for (int i = lt.indexOf("no reply"); i >= 0; i = lt.indexOf("no reply", i + 1)) n++;
+    CHECK(has(lt, "stopped answering: quiet") && n <= 3, "quiet while off: %d no-reply lines", n);
+  }
+  mixer::setSim(3, 0, 0, 0);
+  run(3000);
+  CHECK(has(mixer::logText(), "answering again after 2"), "answering again noted: %s", mixer::logText().c_str() + (mixer::logText().length() > 400 ? mixer::logText().length() - 400 : 0));
+
   // ---- musicians ----
   CHECK(mixer::setSim(0, 0, 0, 0).isEmpty(), "quiet simulator");
   users::begin();
