@@ -17,7 +17,7 @@ enum class Conn : uint8_t {
   CantFind,      // soundboard address didn't answer
   BadLogin,      // name or password refused (message in Status::msg)
   MustChange,    // the account needs a new password and the knob couldn't set it (message in Status::msg)
-  NotAllowed,    // the account isn't allowed this aux
+  NotAllowed,    // signed in, but the account isn't allowed this aux (message in Status::msg)
   Busy,          // too many pages open on the soundboard
 };
 
@@ -36,8 +36,11 @@ Status status();
 void setLevel(int16_t tenths);   // shown at once; sent within ~40 ms
 void setMute(bool muted);
 void restart();                  // settings changed: sign in again
+bool signedIn();                 // the account's sign-in worked (it may still be refused its mix)
+void refreshMixes();             // read the account's allowed mixes again (the Settings page opened)
+uint32_t mixesVersion();         // goes up each time they are read
 
 const char *connText(Conn c);
-String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it
+String auxName(int aux);         // the M-400's name for an aux (1..16), "" until the soundboard sends it; 17: "Main"
 
 }  // namespace soundboard

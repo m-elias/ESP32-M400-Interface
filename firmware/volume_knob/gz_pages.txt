@@ -1,0 +1,3 @@
+# Pages sent gzipped (scripts/build.sh makes pages_gz.h from them): header NAME
+web_page.h STATUS_PAGE
+web_page.h SETTINGS_PAGE

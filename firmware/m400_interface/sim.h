@@ -20,7 +20,7 @@ int  read();
 // 3-12 dB, on one of the auxes a page has open (openAuxes, bit 0 = AUX 1; any
 // of AUX 1-8 if none) and one of the channels on the mix pages.
 void loop(uint32_t baud, uint16_t latencyMs, uint8_t dropPct, uint8_t busyPct, uint16_t activityS,
-          uint16_t openAuxes, const uint8_t *shown, int shownCount);
+          uint32_t openAuxes, const uint8_t *shown, int shownCount);
 void reset();          // drop anything in flight
 
 }  // namespace sim

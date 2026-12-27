@@ -21,7 +21,8 @@ struct View {
   int16_t maxLevel;     // tick on the arc (100 = +10, no tick)
   int8_t muted;
   bool sim;
-  char label[20];       // e.g. "FOYER"
+  char label[20];       // the mix: its M-400 name (e.g. "FOYER"), or "AUX 13" / "MAIN" when it has none
+  char tag[12];         // small line above it when it has a name: "AUX 13" / "MAIN" (else empty)
   // Message / Setup / Brightness
   char title[32];
   char line1[48];

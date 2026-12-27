@@ -39,11 +39,17 @@ async function post(url,data){const r=await fetch(url,{method:'POST',body:new UR
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 let auxNames=[], mus=[], open=-1;
 // The M-400's aux name alone (e.g. IEM1 L); the number only for unnamed auxes.
-function auxLabel(a){ const n=(auxNames[a-1]||'').trim(); return n||'AUX '+a; }
+// 17 is the main (FOH) mix: listed first.
+function auxLabel(a){ if(a==17) return 'Main (FOH)'; const n=(auxNames[a-1]||'').trim(); return n||'AUX '+a; }
+// The main mix on a row of its own, apart from the in-ear auxes, with a warning: it moves
+// and mutes the house channels, which every in-ear mix hears too.
 function auxTicks(box,sel){
-  box.innerHTML=Array.from({length:16},(_,k)=>{const a=k+1,on=sel.includes(a);
-    return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;}).join('');
+  const tick=a=>{const on=sel.includes(a);
+    return `<label class="${on?'on':''}"><input type="checkbox" value="${a}"${on?' checked':''} onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(auxLabel(a))}</label>`;};
+  box.innerHTML=Array.from({length:16},(_,k)=>tick(k+1)).join('')+
+    `<div class="mainrow">${tick(17)}<span class="hint">Moves and mutes the house channels, for everyone's mixes too. Only for people who mix the house.</span></div>`;
 }
+(()=>{const st=document.createElement('style');st.textContent='.auxgrid .mainrow{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:6px;padding-top:10px;border-top:1px solid #3a4658}.auxgrid .mainrow label{flex:none;min-width:130px}.auxgrid .mainrow .hint{flex:1;min-width:180px;margin:0}';document.head.appendChild(st);})();
 const ticked=box=>[...box.querySelectorAll('input:checked')].map(i=>i.value).join(',');
 function when(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
 function drawMus(){
@@ -67,10 +73,15 @@ function drawMus(){
   }).join('');
   const u=mus.find(x=>x.id===open); if(u) auxTicks($('edAux'),u.aux);
 }
+// Each list asks with the version it has and gets just {"same":1} when nothing changed.
+let musV=-1, namesV=-1;
 async function loadMus(){
   try{
-    const [l,n]=await Promise.all([fetch('/api/users').then(r=>r.json()),fetch('/api/mixer/names').then(r=>r.json())]);
-    mus=l.users; auxNames=n.aux||[];
+    const l=await (await fetch('/api/users?v='+musV)).json();   // one after another: less memory at once
+    const n=await (await fetch('/api/mixer/names?v='+namesV)).json();
+    if(l.same&&n.same) return;
+    if(!l.same){ mus=l.users; musV=l.v; }
+    if(!n.same){ auxNames=n.aux||[]; namesV=n.v; }
     if(open>=0&&!mus.find(x=>x.id===open)) open=-1;
     drawMus();
     if(!$('addAux').children.length) auxTicks($('addAux'),[]);
@@ -102,10 +113,10 @@ async function delMus(id){
   if(!confirm('Delete '+u.name+' and their saved mix?')) return;
   const r=await post('/api/users/delete',{id}); msg(r.ok?u.name+' deleted.':r.text,r.ok); open=-1; loadMus();
 }
-loadMus();
+window.wuiPageLoad=loadMus();   // the shared cards (sign-ins) load after the list
 // Keep the list current (e.g. a musician finishing their first sign-in), but
 // not while one is open for editing, so typing isn't wiped.
-setInterval(()=>{ if(open<0&&document.visibilityState=='visible') loadMus(); },5000);
+wuiEvery(()=>open<0?loadMus():0,5000);
 </script></body></html>)rawliteral";
 
 // Shared by the Mix and Diagnostics pages: fader strips, dB taper, live link.
@@ -156,9 +167,10 @@ function faderSpeed(){ let v=0; try{ const t=localStorage.getItem('faderSpeed');
 // 1/6 below ~0.1 px/ms, rising with the square of the speed to 1 at ~1.2 px/ms.
 function smartGain(v){ return Math.min(1, 1/6 + Math.pow(v/1.3,2)); }
 // Layout: rows (phone) or columns, Auto / Rows / Columns remembered per browser.
+// opt.onMute(i, 0|1): each strip also gets a Mute button, shown while mutes(true).
 function Strips(box,bar,onChange,opt){
   opt=opt||{};
-  let N=0; const lv=[], pos=[], rows=[], faders=[];
+  let N=0, muteOn=false; const lv=[], pos=[], rows=[], faders=[], mu=[];
   let held=-1, layout='auto';
   try{ layout=localStorage.getItem('faderLayout')||'auto'; }catch(e){}
   function apply(){
@@ -167,7 +179,7 @@ function Strips(box,bar,onChange,opt){
     const w=box.clientWidth, fits=n=>w>=n*44+(n-1)*4;
     const cols=!opt.rows&&(layout=='cols'||(layout=='auto'&&fits(8)));
     const n=N>12&&fits(24)?24:N>8&&w>=12*50+11*4?12:8;
-    box.className='strips '+(cols?'cols c'+n:'rows')+(opt.cls?' '+opt.cls:'');
+    box.className='strips '+(cols?'cols c'+n:'rows')+(opt.cls?' '+opt.cls:'')+(muteOn?' withmute':'');
     let k=40, g=52;
     if(cols){ const pitch=(w-(n-1)*4)/n; k=Math.max(22,Math.min(40,pitch-8)); g=Math.min(1.5*k,pitch); }
     else { k=w<500?32:40; g=k+4; }
@@ -182,9 +194,12 @@ function Strips(box,bar,onChange,opt){
     N=labels.length;
     box.innerHTML=labels.map(l=>`<div class="strip"><div class="lbl"><span class="num">${esc(l.num||'')}</span>`+
       `<span class="nm">${esc(l.name||'')}</span></div>`+
-      `<div class="fader"><div class="fill"></div><div class="knob"></div></div><span class="v" title="Tap to type a level">—</span></div>`).join('');
+      `<div class="fader"><div class="fill"></div><div class="knob"></div></div><span class="v" title="Tap to type a level">—</span>`+
+      (opt.onMute?'<button class="mutebtn cmute" type="button">Mute</button>':'')+`</div>`).join('');
     box.querySelectorAll('.strip').forEach((row,i)=>{ rows[i]=row; faders[i]=row.querySelector('.fader');
       drag(i); show(i);
+      const mb=row.querySelector('.cmute');
+      if(mb){ showMute(i); mb.onclick=()=>{ if(!(mu[i]>=0)) return; mu[i]=mu[i]?0:1; showMute(i); opt.onMute(i,mu[i]); }; }
       row.querySelector('.v').onclick=()=>{
         const t=prompt('Level in dB for '+(labels[i].name||labels[i].num)+' (-80 to +10, or "off"):',lv[i]==null||lv[i]==='INF'?'off':(lv[i]/10).toFixed(1));
         if(t===null) return; const l=parseDb(t);
@@ -201,6 +216,11 @@ function Strips(box,bar,onChange,opt){
     rows[i].classList.toggle('unknown',lv[i]===null||lv[i]===undefined);
   }
   function set(i,l){ if(i===held) return; lv[i]=l; pos[i]=dbToPos(l); show(i); }
+  function showMute(i){ const b=rows[i]&&rows[i].querySelector('.cmute'); if(!b) return;
+    b.textContent=mu[i]===1?'Muted':'Mute'; b.classList.toggle('on',mu[i]===1); b.disabled=!(mu[i]>=0);
+    rows[i].classList.toggle('chmuted',muteOn&&mu[i]===1); }
+  function setMute(i,m){ mu[i]=m; showMute(i); }
+  function mutes(on){ muteOn=on; apply(); for(let i=0;i<N;i++) showMute(i); }
   function drag(i){
     const el=faders[i], num=rows[i].querySelector('.num');
     let d=null, numText='';
@@ -227,7 +247,7 @@ function Strips(box,bar,onChange,opt){
     };
     el.onpointerup=el.onpointercancel=()=>{ if(d) num.textContent=numText; d=null; if(held===i) held=-1; };
   }
-  return { build, set, held:()=>held, count:()=>N };
+  return { build, set, setMute, mutes, held:()=>held, count:()=>N };
 }
 
 // Live(onMessage) -> {send(text), up()}: the websocket to the device, with
@@ -316,6 +336,14 @@ const char MIX_PAGE[] PROGMEM = PAGE_HEAD("Mix - " APP_NAME) R"rawliteral(
   </div>
   </div>
 </div>
+<style>
+/* channel mutes (main mix) */
+.strips .cmute { display:none; }
+.strips.withmute .cmute { display:block; }
+.strips.rows .cmute { margin-left:0; min-width:64px; height:32px; padding:0 8px; }
+.strips.cols .cmute { margin:0; min-width:0; width:100%; max-width:56px; height:30px; padding:0; font-size:.8em; }
+.strip.chmuted .fader, .strip.chmuted .v { opacity:.45; }
+</style>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -334,7 +362,9 @@ function drawSpeed(){
 }
 $('speed').querySelectorAll('button').forEach(b=>b.onclick=()=>{ try{ localStorage.setItem('faderSpeed',b.dataset.s); }catch(e){} drawSpeed(); });
 drawSpeed();
-const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; });
+const MAIN=17;   // the main (FOH) mix: channel faders and mutes, MAIN L as its master
+const strips=Strips($('faders'),$('layout'),(i,l)=>{ pend['s'+i]='s:'+shown[i]+','+aux+','+l; },
+  {onMute:(i,m)=>{ if(canMix()&&aux===MAIN) live.send('k:'+shown[i]+','+aux+','+m); }});
 const master=Strips($('master'),null,(i,l)=>{ pend.m='m:'+aux+','+l; },{rows:true,cls:'master'});
 master.build([{num:'',name:'Master Output'}]);
 // Mute for the aux master (MUC), beside its fader; follows the console like the levels.
@@ -343,11 +373,13 @@ let muted=-1;   // -1 not read yet, 0 on, 1 muted
   b.onclick=()=>{ if(muted<0||!canMix()) return; muted=muted?0:1; live.send('u:'+aux+','+muted); drawMute(); };
   $('master').querySelector('.strip').appendChild(b); }
 function drawMute(){ const b=$('muteBtn'); b.textContent=muted===1?'Muted':'Mute';
-  b.classList.toggle('on',muted===1); b.disabled=muted<0; $('master').parentNode.classList.toggle('muted',muted===1); }   // on the card: the strips' class is rewritten on layout
+  b.classList.toggle('on',muted===1); b.disabled=muted<0; $('master').parentNode.classList.toggle('muted',muted===1);   // on the card: the strips' class is rewritten on layout
+  b.style.display=aux===MAIN?'none':''; }   // the main master has no mute here: it would silence the room
 drawMute();
-function auxLabel(a){ const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
-function auxList(){ return me?me.auxes:Array.from({length:16},(_,k)=>k+1); }
-function auxShort(a){ const n=names&&(names.aux[a-1]||'').trim(); return n||'AUX '+a; }
+function auxLabel(a){ if(a===MAIN) return 'Main (FOH)'; const n=names&&names.aux[a-1]; return 'AUX '+a+(n?' · '+n:''); }
+// the main mix first, then the auxes
+function auxList(){ const l=me?me.auxes:[MAIN,...Array.from({length:16},(_,k)=>k+1)]; return l.includes(MAIN)?[MAIN,...l.filter(a=>a!==MAIN)]:l; }
+function auxShort(a){ if(a===MAIN) return 'Main'; const n=names&&(names.aux[a-1]||'').trim(); return n||'AUX '+a; }
 function setTitle(){ $('ftitle').textContent=auxLabel(aux);
   const nm=$('master').querySelector('.nm'); if(nm) nm.textContent=auxShort(aux)+' Master Output'; }
 function canMix(){ return !me||!me.mustChange; }
@@ -361,21 +393,23 @@ function fillAux(){
 }
 function pick(a){
   aux=a; try{ localStorage.setItem('mixAux',a); }catch(e){}
-  for(let i=0;i<strips.count();i++) strips.set(i,null);
-  master.set(0,null); muted=-1; drawMute();
+  for(let i=0;i<strips.count();i++){ strips.set(i,null); strips.setMute(i,-1); }
+  strips.mutes(a===MAIN);
+  master.set(0,null); muted=-1; drawMute(); drawSaveVis();
   if(canMix()) live.send('w:'+aux);
   setTitle();
 }
 function onNames(m){
   const rebuild=!names||names.shown.join()!==m.shown.join()||names.in.join()!==m.in.join();
   names=m; shown=m.shown;
-  if(rebuild) strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch})));
+  if(rebuild){ strips.build(shown.map(ch=>({num:'CH '+ch,name:m.in[ch-1]||'CH '+ch}))); strips.mutes(aux===MAIN); }
   if(ready) fillAux(); setTitle(); drawSaved();
   $('scene').textContent=m.scene>=0?'Scene '+String(m.scene).padStart(3,'0')+(m.sceneName?' · '+m.sceneName:''):'';
 }
 function onAux(m){
   if(m.a!==aux) return;
   m.s.forEach((l,i)=>strips.set(i,l));
+  if(m.cm) m.cm.forEach((v,i)=>strips.setMute(i,v));
   master.set(0,m.m);
   if(m.mu!==undefined){ muted=m.mu; drawMute(); }
 }
@@ -397,9 +431,11 @@ function drawSaved(){     // also redrawn when the aux names arrive
     'Nothing saved yet. Save keeps this mix\'s levels so you can put them back later, even on another pack.';
   $('recallBtn').disabled=!s; $('recallBtn2').disabled=!s;
 }
+// Save / Recall are for monitor mixes: not on the main mix.
+function drawSaveVis(){ const on=!!me&&aux!==MAIN;
+  $('savedCard').style.display=on?'':'none'; $('quickSave').style.display=on?'':'none'; }
 function drawMe(){
-  $('savedCard').style.display=me?'':'none';
-  $('quickSave').style.display=me?'':'none';
+  drawSaveVis();
   if(!me) return;
   drawSaved();
   if(me.mustChange) showPw(true,true);
@@ -681,7 +717,7 @@ const char DIAG_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawliter
       <a class="mini" href="/api/mixer/log.txt">Download</a>
     </div>
     <div id="log" class="log mono"></div>
-    <p class="hint">→ sent · ← received (round trip in ms) · ! problem. The device keeps the last 200 lines; routine polls only while "Show polls" is on.</p>
+    <p class="hint">→ sent · ← received (round trip in ms) · ! problem. The device keeps the last 80 lines; routine polls only while "Show polls" is on.</p>
   </div>
 </div>
 <script src="/strips.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
@@ -705,7 +741,7 @@ function onLink(m){
   $('lRtt').textContent=m.rtt.last+' · '+m.rtt.avg+' · '+m.rtt.max+' ms';
   $('lRate').textContent=m.rate+' · '+m.queue;
   $('lNames').textContent=m.names+' / 64';
-  $('lWatch').textContent=m.watch.length?m.watch.map(a=>'AUX '+a).join(', '):'nothing (keep-alive only)';
+  $('lWatch').textContent=m.watch.length?m.watch.map(a=>a==17?'Main':'AUX '+a).join(', '):'nothing (keep-alive only)';
   for(const c of COUNTERS){ const e=$('c_'+c[0]); e.textContent=m.c[c[0]];
     e.parentNode.classList.toggle('bad',m.c[c[0]]>0&&['err0','err5','err6','tmo','fail','unexp'].includes(c[0])); }
 }
@@ -844,8 +880,12 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
   </div>
   <div class="card" id="sched" style="scroll-margin-top:110px">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Mute at M-400 power-up</h2>
-    <p class="hint">These auxes are muted every time the M-400 powers up. Turning the soundboard off and on doesn't mute anything while the M-400 stays on.</p>
+    <p class="hint">These auxes are muted every time the M-400 powers up: it answers again after at least the time below without an answer. A shorter gap (a bumped cable) and turning the soundboard off and on while the M-400 stays on don't mute anything.</p>
     <div class="auxgrid" id="puAux"></div>
+    <div class="form-group"><label for="puSecs">Counts as a power-up after (seconds without an answer)</label>
+      <input type="number" id="puSecs" min="5" max="21600" step="1" inputmode="numeric" oninput="puCheck()">
+      <p class="hint"><b id="puSecsAs"></b> A power cycle is the time it's off plus its own start-up. 30 is the shortest safe value; up to 21600 (6 hours), e.g. to mute only after it was off overnight.</p></div>
+    <p class="hint" id="puLast" hidden></p>
     <button class="touch-button" id="puSave" data-dirty="own" style="display:block;margin:10px auto 0" onclick="savePu()" disabled>Save power-up mutes</button>
   </div>
   <div class="card">
@@ -914,12 +954,15 @@ function schGrid(id,mask,on){
 const schMask=box=>[...box.querySelectorAll('input:checked')].reduce((m,i)=>m|(1<<+i.value),0);
 const same=(a,b)=>a&&b&&a.days==b.days&&a.minute==b.minute&&a.auxes==b.auxes;
 // power-up mutes
-function puCheck(){ const d=schMask($('puAux'))!=puSaved; $('puSave').disabled=!d; }
+let pcsSaved=30;
+function puCheck(){ const v=+$('puSecs').value, h=Math.floor(v/3600), m=Math.round(v%3600/60); $('puSecsAs').textContent=v>=60?'= '+[h?h+' h':'',m?m+' min':''].filter(Boolean).join(' ')+'.':'';
+  const d=schMask($('puAux'))!=puSaved||v!=pcsSaved; $('puSave').disabled=!d; }
 async function savePu(){
-  const pu=schMask($('puAux'));
-  const r=await post('/api/schedule',{pu});
+  const pu=schMask($('puAux')), pcs=+$('puSecs').value;
+  if(!(pcs>=5&&pcs<=21600)){ msg('Power-up time: 5 to 21600 seconds (6 hours).',false); return; }
+  const r=await post('/api/schedule',{pu,pcs});
   if(!r.ok){msg(r.text,false);return;}
-  puSaved=pu; puCheck(); showClock(JSON.parse(r.text)); msg('Power-up mutes saved.',true);
+  puSaved=pu; pcsSaved=pcs; puCheck(); showClock(JSON.parse(r.text)); msg('Power-up mutes saved.',true);
 }
 // unmute times: rows[i] = {saved: index into saved or -1 (new)}
 function rowHtml(t,i){
@@ -985,19 +1028,18 @@ async function loadSched(){
     const n=await (await fetch('/api/mixer/names')).json(); schAux=n.aux||[];
     const s=await (await fetch('/api/schedule')).json();
     $('tz').value=s.tz; saved=s.times; puSaved=s.powerUp;
-    $('puAux').outerHTML=schGrid('puAux',s.powerUp,'puCheck()'); puCheck();
+    $('puAux').outerHTML=schGrid('puAux',s.powerUp,'puCheck()'); pcsSaved=s.cycle||30; $('puSecs').value=pcsSaved; puCheck();
+    $('puLast').hidden=!s.last; $('puLast').textContent=s.last?'Last time: '+s.last+'.':'';
     rows=saved.map((t,i)=>({saved:i})); drawTimes(saved);
     showClock(s);
   }catch(e){}
 }
 function showClock(s){ $('clk').textContent=s.clock||'not set yet (needs the internet)'; }
-setInterval(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000);
 $('tz').onchange=async()=>{
   const r=await post('/api/schedule',{tz:$('tz').value});
   if(!r.ok){msg(r.text,false);return;}
   showClock(JSON.parse(r.text)); msg('Time zone saved.',true);
 };
-loadSched();
 async function save(data,what){
   const r=await post('/api/mixer/settings',data);
   if(!r.ok){ msg(r.text,false); return; }
@@ -1006,5 +1048,8 @@ async function save(data,what){
 function saveLink(){ save({sim:sim?'1':'0',baud:$('baud').value,timeout:$('timeout').value,gap:$('gap').value},'Link settings'); }
 function saveShown(){ save({shown:$('shown').value},'Channels'); }
 function saveSim(){ save({simLatency:$('simLatency').value,simDrop:$('simDrop').value,simBusy:$('simBusy').value,simActivity:$('simActivity').value},'Simulator settings'); }
-load();
+// One request after another (each open request holds memory on the soundboard): the
+// link settings, then the schedule; the shared cards wait for this (wuiPageLoad).
+window.wuiPageLoad=(async()=>{ await load(); await loadSched(); })();
+wuiPageLoad.then(()=>wuiEvery(async()=>{ try{ showClock(await (await fetch('/api/schedule')).json()); }catch(e){} },30000));
 </script></body></html>)rawliteral";

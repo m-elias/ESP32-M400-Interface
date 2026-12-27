@@ -125,6 +125,15 @@ void resyncScreen() {
   canvas->flush();
 }
 
+// Just before a restart: backlight off and the panel's refresh stopped, so the chip can
+// reset cleanly (with the refresh still reading PSRAM it sometimes ends in a watchdog
+// reset instead).
+void stopScreen() {
+  backlight(0);
+  esp_lcd_panel_handle_t &h = rgb->*grab(PanelTag{});
+  if (h) { esp_lcd_panel_del(h); h = nullptr; }
+}
+
 Arduino_GFX *gfx() { return canvas; }
 void show() { canvas->flush(); }
 

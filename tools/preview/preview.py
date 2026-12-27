@@ -73,6 +73,9 @@ API = {
                 "running": {"label": "app0", "version": "preview", "state": "valid"},
                 "other": {"label": "app1", "size": 1966080, "hasImage": True, "version": "v0.1.0",
                           "built": "Dec 8 2026 18:00:00", "state": "valid"}},
+    "/api/schedule": {"tz": "CST6CDT,M3.2.0,M11.1.0", "clock": "Sun 9:58 AM", "powerUp": 4096, "cycle": 30,
+                      "last": "Fri Dec 25 11:40: the M-400 powered up after 75 s off: muted AUX 13",
+                      "times": [{"days": 1, "minute": 585, "auxes": 4096}]},
     "/api/scan": {"networks": [{"ssid": "example-wifi", "rssi": -59, "ch": 11, "aps": 2, "open": False}]},
 }
 PAGES = {"mix": "/", "diag": "/diag", "settings": "/settings", "network": "/network", "firmware": "/update",
@@ -81,9 +84,13 @@ FILES = {**{v: k + ".html" for k, v in PAGES.items()},
          "/touch.css": "touch.css", "/strips.js": "strips.js", "/restore.js": "restore.js", "/nav.js": "nav.js", "/webui.js": "webui.js"}
 
 
+LOG = []
+
+
 def handle(route):
     path = "/" + route.request.url.split("/", 3)[3].split("?")[0].split("#")[0]
     if path in API:
+        if os.environ.get("LOGREQ"): print("GET", path, flush=True)
         return route.fulfill(status=200, content_type="application/json", body=json.dumps(API[path]))
     if path in FILES:
         name = FILES[path]

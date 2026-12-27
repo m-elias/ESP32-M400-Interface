@@ -13,6 +13,11 @@ using settings::S;
 static std::mutex mtx;
 static Status s_st = {Conn::NoWifi, false, false, LEVEL_UNKNOWN, -1, 0, ""};
 static volatile bool s_restart = false;
+// The link settings this session uses: a copy (the web server may change S meanwhile).
+static String L_host, L_user, L_pw;
+static volatile bool s_signedIn = false;    // the sign-in worked (shown on the Settings page)
+static volatile bool s_wantMixes = false;   // the Settings page opened: read the account's mixes again
+static volatile uint32_t s_mixesVer = 0;    // counts readings of them, so the page knows a fresh one came
 
 // Changes from the knob, sent by the task (latest wins).
 static bool s_wantLevel = false, s_wantMute = false;
@@ -47,13 +52,17 @@ void setMute(bool m) {
   std::lock_guard<std::mutex> lk(mtx);
   s_st.muted = m; s_outMute = m; s_wantMute = true; s_localAt = millis();
 }
-void restart() { s_restart = true; }
+void restart() { s_restart = true; s_signedIn = false; }
+bool signedIn() { return s_signedIn; }
+void refreshMixes() { s_wantMixes = true; }
+uint32_t mixesVersion() { return s_mixesVer; }
 
 static void setConn(Conn c, const char *msg = "") {
   std::lock_guard<std::mutex> lk(mtx);
   if (s_st.conn != c) Serial.printf("link: %s %s\r\n", connText(c), msg);
   s_st.conn = c;
   strlcpy(s_st.msg, msg, sizeof(s_st.msg));
+  if (c == Conn::NoWifi || c == Conn::CantFind || c == Conn::BadLogin || c == Conn::MustChange) s_signedIn = false;
   if (c != Conn::Up) { s_st.mixerOk = false; }
 }
 
@@ -68,7 +77,7 @@ static IPAddress s_lastIp;   // last address that answered: used if a later look
 // (the network library's resolver, then a direct mDNS query, a few tries), since one
 // missed multicast reply is common on Wi-Fi.
 static bool resolve(String &why) {
-  String h = S.host; h.trim();
+  String h = L_host; h.trim();
   if (h.startsWith("http://")) h = h.substring(7);
   int slash = h.indexOf('/'); if (slash >= 0) h = h.substring(0, slash);
   if (s_ip.fromString(h)) return true;
@@ -103,7 +112,7 @@ static int http(const char *method, const char *path, const String &body, String
   WiFiClient c;
   c.setTimeout(4000);   // milliseconds (Stream), not seconds
   if (!c.connect(s_ip, 80, 3000)) return 0;
-  String req = String(method) + " " + path + " HTTP/1.1\r\nHost: " + S.host + "\r\nConnection: close\r\n";
+  String req = String(method) + " " + path + " HTTP/1.1\r\nHost: " + L_host + "\r\nConnection: close\r\n";
   if (s_cookie.length()) req += "Cookie: " + s_cookie + "\r\n";
   if (body.length()) req += "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + String(body.length()) + "\r\n";
   req += "\r\n" + body;
@@ -184,7 +193,7 @@ static bool wsOpen() {
     for (int j = 18; j >= 0; j -= 6) key += b64[(v >> j) & 63];
   }
   key += b64[k[15] >> 2]; key += b64[(k[15] & 3) << 4]; key += "==";
-  ws.print("GET /ws HTTP/1.1\r\nHost: " + S.host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+  ws.print("GET /ws HTTP/1.1\r\nHost: " + L_host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
            "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\nCookie: " + s_cookie + "\r\n\r\n");
   String line = ws.readStringUntil('\n');
   if (line.indexOf(" 101") < 0) { line.trim(); s_wsReply = line; ws.stop(); return false; }
@@ -250,6 +259,7 @@ static uint32_t s_lastMsg = 0;
 static String s_auxNames[16];
 
 String auxName(int aux) {
+  if (aux == 17) return "Main";
   if (aux < 1 || aux > 16) return String();
   std::lock_guard<std::mutex> lk(mtx);
   return s_auxNames[aux - 1];
@@ -305,9 +315,32 @@ static void handle(const String &m) {
 
 // ---------------------------------------------------------------- task ----
 
-static void wait(uint32_t ms) {
+static void wait(uint32_t ms) {   // ends early for a restart, or (refused its mix) for a fresh look at the mixes
   uint32_t t0 = millis();
-  while (millis() - t0 < ms && !s_restart) delay(50);
+  while (millis() - t0 < ms && !s_restart && !(s_wantMixes && s_st.conn == Conn::NotAllowed)) delay(50);
+}
+
+// The mixes the account may use, from its /api/me answer: kept for the Settings page's
+// Mix list. An admin account may use every mix. 17 is the soundboard's main (FOH) mix.
+// Returns false when the dial's own mix isn't one of them (then it says so).
+static bool takeMixes(const String &body) {
+  uint32_t allowed = 0;
+  const int ai = body.indexOf("\"auxes\":[");
+  if (ai >= 0) {
+    for (int i = ai + 9; i < (int)body.length() && body[i] != ']';) {
+      const int a = atoi(body.c_str() + i);
+      if (a >= 1 && a <= 17) allowed |= 1UL << (a - 1);
+      while (i < (int)body.length() && body[i] != ',' && body[i] != ']') i++;
+      if (body[i] == ',') i++;
+    }
+  } else if (body.indexOf("\"role\":\"admin\"") >= 0) allowed = 0x1FFFF;
+  s_signedIn = true;
+  if (!S.allowedKnown || S.allowed != allowed) { S.allowed = allowed; settings::saveAllowed(); }
+  s_mixesVer++;
+  if (allowed >> (S.aux - 1) & 1) return true;
+  const String m = (S.aux == 17 ? String("Main") : "AUX " + String(S.aux)) + " not allowed for " + L_user;
+  setConn(Conn::NotAllowed, m.c_str());
+  return false;
 }
 
 static void session() {
@@ -321,14 +354,14 @@ static void session() {
   int code = s_cookie.length() ? http("GET", "/api/me", "", body) : 0;
   if (code != 200 || body.indexOf("\"role\":\"user\"") < 0 && body.indexOf("\"role\":\"admin\"") < 0) {
     s_cookie = "";
-    code = http("POST", "/api/login", "name=" + urlEnc(S.user) + "&pw=" + urlEnc(S.userPw), body);
+    code = http("POST", "/api/login", "name=" + urlEnc(L_user) + "&pw=" + urlEnc(L_pw), body);
     if (code == 0) { s_lastIp = IPAddress(); setConn(Conn::CantFind, noAnswer.c_str()); wait(5000); return; }
     if (code != 200 || !s_cookie.length()) {
       // A new or reset account's password is its name until it's changed: try that,
       // then set the knob's own password on it (below).
       String first;
       s_cookie = "";
-      code = http("POST", "/api/login", "name=" + urlEnc(S.user) + "&pw=" + urlEnc(S.user), first);
+      code = http("POST", "/api/login", "name=" + urlEnc(L_user) + "&pw=" + urlEnc(L_user), first);
       if (code != 200 || !s_cookie.length()) {
         body.trim();
         setConn(Conn::BadLogin, body.substring(0, 60).c_str());
@@ -341,7 +374,7 @@ static void session() {
   if (body.indexOf("\"mustChange\":true") >= 0) {
     // The account still has its first (or a reset) password: change it to the one in the knob's settings.
     String res;
-    code = http("POST", "/api/me/password", "current=" + urlEnc(S.user) + "&next=" + urlEnc(S.userPw), res);
+    code = http("POST", "/api/me/password", "current=" + urlEnc(L_user) + "&next=" + urlEnc(L_pw), res);
     if (code != 200) {
       res.trim();
       setConn(Conn::MustChange, res.substring(0, 60).c_str());
@@ -350,6 +383,14 @@ static void session() {
     }
     Serial.println("link: set the account's password from the knob's settings");
     code = http("GET", "/api/me", "", body);
+  }
+
+  s_wantMixes = false;
+  if (!takeMixes(body)) {
+    // Not this account's mix (any more): look again now and then (it may get ticked),
+    // or straight away when the Settings page opens.
+    wait(20000);
+    return;
   }
 
   if (!wsOpen()) {
@@ -375,6 +416,11 @@ static void session() {
     if (!wsPoll(msg, got)) break;
     if (got) { handle(msg); if (status().conn != Conn::Up) { wait(10000); break; } continue; }
     if (millis() - s_lastMsg > QUIET_MS) { Serial.println("link: soundboard went quiet"); break; }
+    if (s_wantMixes) {   // the Settings page opened: its Mix list from the soundboard, fresh
+      s_wantMixes = false;
+      String b;
+      if (http("GET", "/api/me", "", b) == 200 && !takeMixes(b)) break;   // no longer allowed: stop
+    }
     if (millis() - lastSend >= 40) {
       bool sendL = false, sendM = false; int16_t l = 0; bool mu = false;
       { std::lock_guard<std::mutex> lk(mtx);
@@ -393,7 +439,8 @@ static void task(void *) {
   for (;;) {
     if (s_restart) { s_restart = false; s_cookie = ""; ws.stop(); }
     if (!net::wifiLinked()) { setConn(Conn::NoWifi); delay(500); continue; }
-    if (!S.userPw.length()) { setConn(Conn::BadLogin, "No password set for the knob's account"); wait(2000); continue; }
+    settings::linkCopy(L_host, L_user, L_pw);
+    if (!L_pw.length()) { setConn(Conn::BadLogin, "No password set for the knob's account"); wait(2000); continue; }
     session();
     if (status().conn == Conn::Up) setConn(Conn::Finding);
     wait(1000);
